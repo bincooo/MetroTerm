@@ -1,0 +1,59 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: metroterm
+Source: https://github.com/bincooo/MetroTerm
+
+Files: *
+Copyright: 2026 MetroTerm Contributors
+License: Apache-2.0 or MIT
+ Licensed under the Apache License, Version 2.0 or the MIT license,
+ at your option. On Debian systems, the complete text of the Apache
+ License 2.0 can be found in "/usr/share/common-licenses/Apache-2.0".
+
+Files: crates/metroterm-ui/src/icons.rs
+Copyright: 2026 Wing
+License: MIT
+ Asset registry adapted from zeron. Full text is included in
+ /usr/share/doc/metroterm-gpui/metroterm-ui/ZERON-MIT-LICENSE.
+
+Files: crates/metroterm-ui/assets/icons/*
+Copyright: MetroTerm contributors
+License: Apache-2.0
+ Icons adapted from MetroTerm for GPUI. The Apache 2.0 license is available
+ in /usr/share/common-licenses/Apache-2.0.
+
+Files: crates/metroterm-terminal/assets/fonts/dejavu-sans-mono/*
+Copyright: 2003 Bitstream, Inc., 2006 Tavmjong Bah, DejaVu Fonts Contributors
+License: Bitstream-Vera-and-Arev
+ Bundled 4-style DejaVu Sans Mono TrueType fonts embedded into the binary
+ for guaranteed zero-system-dependency fixed-pitch terminal glyph rendering.
+ Full license text is included in /usr/share/doc/metroterm-gpui/dejavu-fonts/LICENSE.txt.
+
+
+Files: vendor/icy-sixel/*
+Copyright: 2024-2026 Mike Krüger and contributors
+License: Apache-2.0 or MIT
+ Modified icy_sixel decoder. The upstream license texts are included in
+ /usr/share/doc/metroterm-gpui/icy-sixel/LICENSE-APACHE and LICENSE-MIT.
+
+Files: crates/metroterm-agent/* crates/metroterm-app/assets/sounds/*
+Copyright: 2026 SevenShell contributors
+License: Apache-2.0
+ See /usr/share/common-licenses/Apache-2.0.
+
+Files: crates/metroterm-mcp/src/caller.rs
+Copyright: 2026 SevenShell contributors
+License: Apache-2.0
+ Adapted from upstream MetroTerm. The license is included in
+ /usr/share/doc/metroterm-gpui/metroterm-mcp/UPSTREAM-LICENSE.
+
+Files: vendor/alacritty_terminal/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm-gpui/alacritty-terminal/LICENSE-APACHE.
+
+Files: vendor/gpui-pre-linux/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm-gpui/gpui-pre-linux/LICENSE-APACHE.
+
+Files: vendor/gpui-pre/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm-gpui/gpui-pre/LICENSE-APACHE.

@@ -1,0 +1,22 @@
+[package]
+name = "metroterm-terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+alacritty_terminal = "=0.26.0"
+gpui.workspace = true
+image.workspace = true
+metroterm-session.workspace = true
+metroterm-sender.workspace = true
+metroterm-i18n.workspace = true
+metroterm-theme.workspace = true
+metroterm-ui.workspace = true
+metroterm-vt.workspace = true
+metroterm-workspace.workspace = true
+unicode-width.workspace = true

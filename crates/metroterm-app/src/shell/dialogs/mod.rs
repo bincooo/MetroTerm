@@ -1,0 +1,902 @@
+use super::*;
+
+pub(in crate::shell) mod confirm;
+mod connection;
+mod proxy;
+mod window;
+
+/// Full-window dimming backdrop for an in-window modal; centers its card and
+/// swallows clicks so they never reach the surface behind it. Callers attach
+/// their own dismissal listeners on top.
+pub(in crate::shell) fn modal_backdrop(
+    id: impl Into<gpui::ElementId>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .bg(gpui::black().opacity(0.45))
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// Bordered, shadowed modal card at a fixed width. Callers add the title bar,
+/// body and footer.
+pub(in crate::shell) fn modal_card(ui: &UiTokens, width_px: f32) -> gpui::Div {
+    div()
+        .w(px(width_px))
+        .max_w_full()
+        .bg(to_hsla(ui.menu_bg))
+        .border_1()
+        .border_color(to_hsla(ui.window_border))
+        .shadow(Workbench::floating_menu_shadows(ui))
+        .flex()
+        .flex_col()
+}
+
+impl MetroDialogWindow {
+    #[allow(dead_code)]
+    pub(in crate::shell) fn start_mcp_from_settings(&mut self, cx: &mut Context<Self>) {
+        self.workbench.update(cx, |wb, wcx| {
+            let allow_write = wb.mcp.allow_write;
+            wb.start_desktop_mcp(metroterm_mcp::DEFAULT_PORT, allow_write, wcx);
+        });
+    }
+
+    /// Explicit dialog decision; both paths fail closed and close the approval window.
+    pub(in crate::shell) fn mcp_allow_write_from_dialog(&mut self, cx: &mut Context<Self>) {
+        self.workbench
+            .update(cx, |wb, wcx| wb.mcp_decide_pending_write(true, wcx));
+    }
+
+    pub(in crate::shell) fn mcp_deny_write_from_dialog(&mut self, cx: &mut Context<Self>) {
+        self.workbench
+            .update(cx, |wb, wcx| wb.mcp_deny_pending_write(wcx));
+    }
+
+    #[allow(dead_code)]
+    pub(in crate::shell) fn stop_mcp_from_settings(&mut self, cx: &mut Context<Self>) {
+        self.workbench
+            .update(cx, |wb, wcx| wb.stop_read_only_mcp(wcx));
+    }
+
+    #[allow(dead_code)]
+    pub(in crate::shell) fn copy_mcp_token_from_settings(&mut self, cx: &mut Context<Self>) {
+        let token = {
+            let wb = self.workbench.read(cx);
+            (wb.lock_view.is_none()
+                && !wb.lock_broken
+                && wb.mcp.phase == mcp_control::Phase::Running)
+                .then(|| wb.mcp.token.to_string())
+        };
+        if let Some(token) = token {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(token));
+        }
+    }
+
+    pub(in crate::shell) fn render_snippets_dialog_body(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let wb = self.workbench.read(cx);
+        let ui = wb.theme.ui;
+        let m = wb.theme.metrics;
+        let accent = wb.active_accent();
+        let snippets = wb.snippets.clone();
+
+        create_dialog_body()
+            .child(
+                create_dialog_content()
+                    .child(
+                        create_dialog_scroll_content("dlg-snippets-scroll")
+                            .track_scroll(&self.scroll_handle)
+                            .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
+                            .gap(px(6.0))
+                            .children(snippets.into_iter().enumerate().map(|(i, snip)| {
+                                let cmd = snip.command.clone();
+                                let title = snip.title.clone();
+                                let cat = snip.category.clone();
+                                with_metro_tooltip(
+                                    div()
+                                        .id(("dlg-snip-card", i))
+                                        .p(px(8.0))
+                                        .bg(to_hsla(ui.control_bg))
+                                        .border_1()
+                                        .border_color(to_hsla(ui.line))
+                                        .hover(move |s| s.border_color(to_hsla(accent)))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(4.0))
+                                        .on_click(cx.listener(move |this, _, _, dcx| {
+                                            let cmd_run = cmd.clone();
+                                            let title_run = title.clone();
+                                            this.workbench.update(dcx, |wb, wcx| {
+                                                if let Some(tab) = wb.tabs.get(wb.active_tab_idx) {
+                                                    tab.primary_view.read(wcx).session.send_raw(
+                                                        format!("{cmd_run}\r").into_bytes(),
+                                                    );
+                                                    wb.status_message =
+                                                        format!("已运行片段: {title_run}");
+                                                    wcx.notify();
+                                                }
+                                            });
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .justify_between()
+                                                .text_size(px(m.ui_font_size))
+                                                .child(
+                                                    div()
+                                                        .text_color(to_hsla(ui.ink))
+                                                        .child(snip.title),
+                                                )
+                                                .child(
+                                                    div().text_color(to_hsla(accent)).child(cat),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(m.ui_font_size))
+                                                .text_color(to_hsla(ui.muted))
+                                                .child(snip.command),
+                                        ),
+                                    tr("Click to send this snippet to the current terminal"),
+                                    &ui,
+                                )
+                            })),
+                    )
+                    .child(self.render_dialog_scrollbar(&ui, cx)),
+            )
+            .child(
+                create_dialog_footer(&ui).child(
+                    create_dialog_secondary_button("snippets-close", &ui)
+                        .on_click(cx.listener(|this, _, window, dcx| this.close_self(window, dcx)))
+                        .child(tr("Close")),
+                ),
+            )
+    }
+
+    pub(in crate::shell) fn render_about_dialog_body(
+        &self,
+        ui: &UiTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let settings = Workbench::persistence_path()
+            .and_then(|path| {
+                path.parent()
+                    .map(|directory| directory.display().to_string())
+            })
+            .unwrap_or_else(|| tr("Home directory unavailable").to_owned());
+        let rows = [
+            ("Version", env!("CARGO_PKG_VERSION").to_owned()),
+            (
+                "Backend",
+                format!("Rust 2024 · MetroTerm {}", env!("CARGO_PKG_VERSION")),
+            ),
+            ("Runtime", tr("Desktop app (GPUI 0.3.14)").to_owned()),
+            ("Terminal", "alacritty_terminal 0.26.0".to_owned()),
+            ("Settings", settings),
+        ];
+        let row_elements = rows
+            .into_iter()
+            .map(|(label, value)| {
+                div()
+                    .w_full()
+                    .min_h(px(32.0))
+                    .py(px(6.0))
+                    .border_t_1()
+                    .border_color(to_hsla(ui.line))
+                    .flex()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(px(105.0))
+                            .flex_shrink_0()
+                            .text_color(to_hsla(ui.muted))
+                            .child(tr(label)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_color(to_hsla(ui.ink))
+                            .child(value),
+                    )
+            })
+            .collect::<Vec<_>>();
+        create_dialog_body()
+            .child(create_dialog_content().child(
+                create_dialog_padded_content()
+                    .text_size(metroterm_ui::ui_text_size(12.5))
+                    .text_color(to_hsla(ui.ink))
+                    .child(div().flex().items_baseline().gap(px(10.0))
+                        .child(div().text_size(px(22.0)).child("MetroTerm"))
+                        .child(div().text_size(metroterm_ui::ui_text_size(12.0)).text_color(to_hsla(ui.muted)).child(env!("CARGO_PKG_VERSION"))))
+                    .child(div().w_full().flex().flex_col().children(row_elements))
+                    .child(div().w_full().border_1().border_color(to_hsla(ui.line)).bg(to_hsla(ui.bg))
+                        .px(px(12.0)).py(px(10.0)).text_size(metroterm_ui::ui_text_size(12.0)).text_color(to_hsla(ui.muted))
+                        .child(tr("A desktop terminal workbench for local shell, SSH, TCP, Telnet and serial sessions — Rust, GPUI and alacritty_terminal. Serial support is experimental.")))
+            ))
+            .child(create_dialog_footer(ui).child(create_dialog_primary_button("about-close", ui)
+                .on_click(cx.listener(|this, _, window, dcx| this.close_self(window, dcx))).child(tr("OK"))))
+    }
+
+    /// Explicit per-action consent for a bridged desktop write. Escape, the close button and
+    /// expiry all deny; only the Allow button executes, and it revalidates before doing so.
+    pub(in crate::shell) fn render_mcp_approval_body(
+        &self,
+        ui: &UiTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let pending = self.workbench.read(cx).mcp.pending_write.as_ref();
+        let label = |text: &'static str| create_form_label(tr(text), ui);
+        let hint = |text: String| create_form_hint(text, ui);
+        let content = match pending {
+            Some(pending) => create_dialog_content()
+                .child(
+                    create_dialog_padded_content()
+                        .text_size(metroterm_ui::ui_text_size(12.5))
+                        .text_color(to_hsla(ui.ink))
+                        .child(label("An external MCP client requests a desktop write action."))
+                        .child(hint(tr("Nothing happens unless you explicitly allow this exact action; the request times out and is refused otherwise.").to_owned()))
+                        .child(hint(format!("{}: {}", tr("Action"), pending.action())))
+                        .child(hint(format!("{}: {}", tr("Detail"), pending.summary())))
+                        .child(hint(format!("{}: {}", tr("Target"), pending.target_label())))
+                        .child(hint(format!("{}: {}", tr("Affected window"), pending.window_label())))
+                        .child(hint(format!("{}: {}", tr("Caller"), pending.caller_label())))
+                        .child(hint(format!("{}: {}s", tr("Auto-deny in"), pending.seconds_left()))),
+                )
+                .child(create_dialog_footer(ui)
+                    .child(create_dialog_danger_button("mcp-approval-deny", ui)
+                        .on_click(cx.listener(|this, _, _, dcx| {
+                            this.mcp_deny_write_from_dialog(dcx);
+                        }))
+                        .child(tr("Deny")))
+                    .child(create_dialog_primary_button("mcp-approval-allow", ui)
+                        .on_click(cx.listener(|this, _, _, dcx| {
+                            this.mcp_allow_write_from_dialog(dcx);
+                        }))
+                        .child(tr("Allow")))),
+            None => create_dialog_content().child(
+                create_dialog_padded_content()
+                    .text_size(metroterm_ui::ui_text_size(12.5))
+                    .text_color(to_hsla(ui.ink))
+                    .child(label("No pending MCP write request."))
+                    .child(hint(tr("The request was decided, revoked or expired. This window can be closed.").to_owned()))
+                    .child(create_dialog_footer(ui).child(create_dialog_secondary_button("mcp-approval-close", ui)
+                        .on_click(cx.listener(|this, _, window, dcx| this.close_self(window, dcx)))
+                        .child(tr("Close")))),
+            ),
+        };
+        create_dialog_body().child(content)
+    }
+}
+
+impl Workbench {
+    /// Terminal sessions in the active workspace plus every suspended window.
+    pub(in crate::shell) fn total_session_count(&self) -> usize {
+        self.tabs.len()
+            + self
+                .windows
+                .iter()
+                .filter_map(|w| w.state.as_ref())
+                .map(|w| w.tabs.len())
+                .sum::<usize>()
+    }
+
+    /// Session count of one window; the active window uses live tabs.
+    pub(in crate::shell) fn window_session_count(&self, idx: usize) -> usize {
+        if idx == self.current_window {
+            self.tabs.len()
+        } else {
+            self.windows
+                .get(idx)
+                .and_then(|w| w.state.as_ref())
+                .map_or(0, |state| state.tabs.len())
+        }
+    }
+
+    #[must_use]
+    pub const fn modal_window_size(modal: ActiveModal) -> (f32, f32) {
+        match modal {
+            ActiveModal::CommandPalette => (500.0, 320.0),
+            ActiveModal::FocusMode => (520.0, 720.0),
+            ActiveModal::NewSession => (520.0, 540.0),
+            ActiveModal::Settings => (520.0, 720.0),
+            ActiveModal::LogSettings => (520.0, 540.0),
+            ActiveModal::ProxySettings => (430.0, 405.0),
+            ActiveModal::Tunnels => (480.0, 480.0),
+            ActiveModal::Snippets => (520.0, 360.0),
+            ActiveModal::About => (500.0, 480.0),
+            ActiveModal::McpApproval => (520.0, 340.0),
+            ActiveModal::JumpHost => (440.0, 400.0),
+        }
+    }
+
+    pub(in crate::shell) fn render_window_dialog(
+        &self,
+        dialog: WindowDialog,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let ui = &self.theme.ui;
+        let idx = match dialog {
+            WindowDialog::Rename(idx) | WindowDialog::RenameTab(idx) | WindowDialog::Close(idx) => {
+                idx
+            }
+            WindowDialog::CloseTabs
+            | WindowDialog::SignalProcess
+            | WindowDialog::Exit
+            | WindowDialog::ReplaceExport => self.current_window,
+        };
+        let name = self
+            .windows
+            .get(idx)
+            .map(|w| w.name.clone())
+            .unwrap_or_default();
+        let count = self.window_session_count(idx);
+        let rename = matches!(dialog, WindowDialog::Rename(_) | WindowDialog::RenameTab(_));
+        let rename_tab = matches!(dialog, WindowDialog::RenameTab(_));
+        let close_tabs = matches!(dialog, WindowDialog::CloseTabs);
+        let replace_export = matches!(dialog, WindowDialog::ReplaceExport);
+        let exit = matches!(dialog, WindowDialog::Exit);
+        let signal_process = matches!(dialog, WindowDialog::SignalProcess);
+        let total_count = self.total_session_count();
+        let close_count = self.pending_close_tabs.len();
+        modal_backdrop("window-dialog-backdrop")
+            .child(
+                modal_card(ui, 390.0)
+                    .child(create_dialog_embedded_titlebar(
+                        ui,
+                        tr(if close_tabs || rename_tab || replace_export {
+                            "Terminal"
+                        } else {
+                            "Window"
+                        }),
+                        tr(if signal_process {
+                            "Confirm process signal"
+                        } else if exit {
+                            "Exit MetroTerm?"
+                        } else if replace_export {
+                            "Replace existing file?"
+                        } else if close_tabs {
+                            "Close terminal tabs"
+                        } else if rename_tab {
+                            "Rename terminal tab"
+                        } else if rename {
+                            "Rename workspace"
+                        } else {
+                            "Close window"
+                        }),
+                        div(),
+                    ))
+                    .child(
+                        create_dialog_padded_content()
+                            .child(div().text_size(metroterm_ui::ui_text_size(12.0)).text_color(to_hsla(ui.ink)).child(
+                                if signal_process {
+                                    self.pending_monitor_signal.as_ref().map_or_else(String::new, |(target, signal)|
+                                        tr(if target.remote_lease.is_some() { "Send {signal} to remote SSH process {name} (PID {pid})?" } else { "Send {signal} to local process {name} (PID {pid})?" })
+                                            .replace("{signal}", if *signal == ProcessSignal::Kill { "SIGKILL" } else { "SIGTERM" })
+                                            .replace("{name}", &target.name).replace("{pid}", &target.pid.to_string()))
+                                } else if exit {
+                                    tr("Exit MetroTerm? {count} terminal session(s) across all workspaces will end.").replace("{count}", &total_count.to_string())
+                                } else if replace_export {
+                                    tr("Replace this file? Its current contents will be lost: {path}").replace(
+                                        "{path}", &self.pending_export.as_ref().map(|p| p.path.to_string_lossy().into_owned()).unwrap_or_default(),
+                                    )
+                                } else if close_tabs {
+                                    tr("Close {count} terminal tab(s)? Their sessions will end.")
+                                        .replace("{count}", &close_count.to_string())
+                                } else if rename_tab {
+                                    tr("Enter a terminal tab title:").to_owned()
+                                } else if rename {
+                                    tr("Enter a workspace name:").to_owned()
+                                } else if self.language == Language::English {
+                                    format!("Close {name}? {count} terminal session(s) will end.")
+                                } else {
+                                    format!("关闭 {name}？其中 {count} 个终端会话将结束。")
+                                },
+                            ))
+                            .when(rename, |el| {
+                                el.child(
+                                    create_form_field(
+                                        div()
+                                            .id("window-name-input")
+                                            .relative()
+                                            .h(px(26.0))
+                                            .px(px(8.0)),
+                                        ui,
+                                        self.active_input == ActiveTextInput::WindowName,
+                                    )
+                                        .overflow_hidden()
+                                        .flex()
+                                        .items_center()
+                                        .text_size(metroterm_ui::ui_text_size(12.0))
+                                        .text_color(to_hsla(ui.ink))
+                                        .cursor_text()
+                                        .child(ime::anchor(cx.entity(), self.focus_handle.clone()))
+                                        .child(self.interactive_edit_value(
+                                            ActiveTextInput::WindowName,
+                                            self.window_name_draft.clone(),
+                                            0,
+                                            self.edit_value_view(
+                                                ActiveTextInput::WindowName,
+                                                &self.window_name_draft,
+                                                &self.window_name_draft,
+                                            ),
+                                            cx.entity(),
+                                            self.focus_handle.clone(),
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        create_dialog_footer(ui)
+                            .child(
+                                create_dialog_secondary_button("window-dialog-cancel", ui)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.cancel_window_dialog(window, cx);
+                                    }))
+                                    .child(tr("Cancel")),
+                            )
+                            .child(
+                                create_dialog_primary_button("window-dialog-confirm", ui)
+                                    .child(tr(if signal_process {
+                                        "Send signal"
+                                    } else if exit {
+                                        "Exit"
+                                    } else if replace_export {
+                                        "Replace file"
+                                    } else if rename {
+                                        "Save"
+                                    } else if close_tabs {
+                                        "Close tabs"
+                                    } else {
+                                        "Close window"
+                                    }))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit_window_dialog(window, cx)
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
+    #[must_use]
+    pub fn modal_title(modal: ActiveModal) -> &'static str {
+        tr(match modal {
+            ActiveModal::CommandPalette => "Command palette (Ctrl+Shift+P)",
+            ActiveModal::FocusMode => "Focus mode",
+            ActiveModal::NewSession => "New connection",
+            ActiveModal::Settings => "Settings",
+            ActiveModal::LogSettings => "Log settings",
+            ActiveModal::ProxySettings => "PROXY",
+            ActiveModal::Tunnels => "SSH forwarding tunnels",
+            ActiveModal::Snippets => "Command snippets",
+            ActiveModal::About => "ABOUT",
+            ActiveModal::McpApproval => "Desktop MCP approval",
+            ActiveModal::JumpHost => "Custom jump host",
+        })
+    }
+
+    #[must_use]
+    pub fn resolve_dialog_window_bounds(
+        parent_bounds: Option<Bounds<Pixels>>,
+        dialog_w: f32,
+        dialog_h: f32,
+        cx: &App,
+    ) -> Bounds<Pixels> {
+        let dialog_size = size(px(dialog_w), px(dialog_h));
+        if let Some(pb) = parent_bounds
+            && pb.size.width > px(0.0)
+            && pb.size.height > px(0.0)
+        {
+            let cx_pt = pb.center();
+            let ox = (cx_pt.x - dialog_size.width * 0.5).max(px(0.0));
+            let oy = (cx_pt.y - dialog_size.height * 0.5).max(px(0.0));
+            Bounds::new(point(ox, oy), dialog_size)
+        } else {
+            Bounds::centered(None, dialog_size, cx)
+        }
+    }
+
+    pub fn open_modal_window(&mut self, modal: ActiveModal, cx: &mut Context<Self>) {
+        if self.lock_view.is_some() {
+            return;
+        }
+        // A native close confirmation owns the top of the stack. Do not overwrite it.
+        if self.native_confirmation_open {
+            self.activate_top_dialog(cx);
+            return;
+        }
+        if self
+            .dialog_window
+            .is_some_and(|(active, _)| active == modal)
+        {
+            self.activate_top_dialog(cx);
+            return;
+        }
+        dismiss_metro_tooltips(cx);
+        self.commit_number_edit(cx);
+        self.close_popovers();
+        if let Some((old, handle)) = self.dialog_window.take() {
+            self.suspended_dialogs
+                .push((old, handle, self.active_input));
+        }
+        match modal {
+            ActiveModal::CommandPalette => {
+                self.active_input = ActiveTextInput::PaletteSearch;
+                self.edit_field = ActiveTextInput::None;
+                self.palette_query.clear();
+            }
+            ActiveModal::NewSession => {
+                if self.editing_profile_id.is_none() && self.draft_session_name.is_empty() {
+                    self.draft_session_name = tr("New session").to_owned();
+                }
+                self.active_input = ActiveTextInput::NewSessionName;
+                self.edit_field = ActiveTextInput::None;
+            }
+            ActiveModal::McpApproval => {
+                self.active_input = ActiveTextInput::None;
+                self.edit_field = ActiveTextInput::None;
+            }
+            ActiveModal::ProxySettings => {
+                self.global_proxy_save_seq = self.global_proxy_save_seq.wrapping_add(1);
+                self.global_proxy_saving = false;
+                self.proxy_test_password.zeroize();
+                (
+                    self.draft_proxy_kind,
+                    self.draft_proxy_host,
+                    self.draft_proxy_port,
+                ) = match &self.global_proxy {
+                    ProxySpec::None => (ProxyKind::None, String::new(), 1080),
+                    ProxySpec::Socks5 { host, port } => (ProxyKind::Socks5, host.clone(), *port),
+                    ProxySpec::HttpConnect { host, port } => {
+                        (ProxyKind::HttpConnect, host.clone(), *port)
+                    }
+                };
+                self.draft_proxy_username = self.global_proxy_username.clone().unwrap_or_default();
+                self.draft_proxy_remember_password = self.global_proxy_credential_id.is_some();
+                self.global_proxy_test_target = "www.gstatic.com/generate_204".into();
+                self.active_input = ActiveTextInput::None;
+                self.status_message.clear();
+            }
+            ActiveModal::LogSettings => {
+                self.log_draft = self.logger.settings.clone();
+                self.log_level_open = false;
+                self.active_input = ActiveTextInput::None;
+            }
+            ActiveModal::Settings => {
+                self.font_select_open = false;
+                self.ui_font_select_open = false;
+                self.preferences_draft = PreferencesDraft {
+                    mcp: self.mcp.config.clone(),
+                    lock_skip_prompt: self.lock_settings.skip_prompt,
+                    lock_idle_minutes: self.lock_settings.idle_minutes,
+                    agent_sound_choice: self.agent_sound_choice,
+                    agent_sound: self.agent_sound,
+                    native_titlebar: self.native_titlebar,
+                    window_opacity: self.window_opacity,
+                    language: self.language,
+                    theme: self.layout.theme_mode,
+                    ui_font: self.ui_font.clone(),
+                    ui_font_size: self.ui_font_size,
+                    font_size_px: self.layout.font_size_px,
+                    ligatures: self.font_ligatures,
+                    terminal_font: self.terminal_font.clone(),
+                    terminal_scheme_path: self
+                        .terminal_scheme_path
+                        .clone()
+                        .filter(|path| !is_builtin_terminal_theme_path(std::path::Path::new(path)))
+                        .unwrap_or_default(),
+                    bold_text: self.bold_text,
+                    cursor_blink: self.cursor_blink,
+                    cursor_style: self.cursor_style,
+                    scrollback_lines: self.scrollback_lines,
+                    background_opacity: self.background_opacity,
+                };
+                self.active_input = ActiveTextInput::None;
+            }
+            ActiveModal::FocusMode
+            | ActiveModal::Tunnels
+            | ActiveModal::Snippets
+            | ActiveModal::About => {
+                self.active_input = ActiveTextInput::None;
+            }
+            ActiveModal::JumpHost => {
+                self.active_input = ActiveTextInput::JumpHostUser;
+                self.edit_field = ActiveTextInput::None;
+            }
+        }
+        self.input_caret_on = true;
+        self.layout.active_modal = Some(modal);
+
+        let parent_bounds = self.last_window_bounds;
+        let native_titlebar = self.native_titlebar && cfg!(target_os = "linux");
+        let title = if modal == ActiveModal::NewSession && self.saving_as_profile.is_some() {
+            tr("Save Session As…")
+        } else {
+            Self::modal_title(modal)
+        };
+        let wb_entity = cx.entity();
+        cx.defer(move |app_cx| {
+            if wb_entity.read(app_cx).lock_view.is_some()
+                || wb_entity.read(app_cx).layout.active_modal != Some(modal)
+            {
+                return;
+            }
+            let (dw, dh) = Self::modal_window_size(modal);
+            let mut dialog_bounds = Self::resolve_dialog_window_bounds(
+                parent_bounds,
+                dw + 2.0 * WINDOW_SHADOW_INSET,
+                dh + 2.0 * WINDOW_SHADOW_INSET,
+                app_cx,
+            );
+            if modal == ActiveModal::FocusMode
+                && let Some(display) = app_cx.primary_display()
+            {
+                let area = display.visible_bounds();
+                dialog_bounds.size.width = dialog_bounds.size.width.min(area.size.width);
+                dialog_bounds.size.height = dialog_bounds.size.height.min(area.size.height);
+                dialog_bounds.origin.x = dialog_bounds
+                    .origin
+                    .x
+                    .max(area.origin.x)
+                    .min(area.origin.x + area.size.width - dialog_bounds.size.width);
+                dialog_bounds.origin.y = dialog_bounds
+                    .origin
+                    .y
+                    .max(area.origin.y)
+                    .min(area.origin.y + area.size.height - dialog_bounds.size.height);
+            }
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(dialog_bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(SharedString::from(title)),
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                }),
+                window_decorations: Some(if native_titlebar {
+                    WindowDecorations::Server
+                } else {
+                    WindowDecorations::Client
+                }),
+                window_background: WindowBackgroundAppearance::Transparent,
+                window_min_size: Some(size(
+                    px(360.0 + 2.0 * WINDOW_SHADOW_INSET),
+                    px(180.0 + 2.0 * WINDOW_SHADOW_INSET),
+                )),
+                kind: WindowKind::Dialog,
+                focus: true,
+                show: true,
+                is_movable: true,
+                is_resizable: matches!(
+                    modal,
+                    ActiveModal::CommandPalette
+                        | ActiveModal::ProxySettings
+                        | ActiveModal::FocusMode
+                        | ActiveModal::Settings
+                        | ActiveModal::Tunnels
+                        | ActiveModal::Snippets
+                ),
+                is_minimizable: false,
+                app_id: Some("metroterm-gpui".to_owned()),
+                ..Default::default()
+            };
+
+            let wb_for_view = wb_entity.clone();
+            let weak_for_close = wb_entity.downgrade();
+            if let Ok(handle) = app_cx.open_window(options, move |window, dcx| {
+                let weak_cb = weak_for_close.clone();
+                window.on_window_should_close(dcx, move |window, close_cx| {
+                    weak_cb
+                        .update(close_cx, |wb, wcx| {
+                            let top = !wb.native_confirmation_open
+                                && wb.dialog_window.as_ref().is_some_and(|(_, handle)| {
+                                    window.window_handle().downcast::<MetroDialogWindow>()
+                                        == Some(*handle)
+                                });
+                            if top {
+                                wb.on_dialog_closed(modal, wcx);
+                                true
+                            } else {
+                                wb.activate_top_dialog(wcx);
+                                false
+                            }
+                        })
+                        .unwrap_or(true)
+                });
+                let view = dcx.new(|vcx| MetroDialogWindow::new(wb_for_view, modal, vcx));
+                view.update(dcx, |_, vcx| {
+                    vcx.observe_window_activation(window, |dlg, window, cx| {
+                        if window.is_window_active() && !dlg.is_top_dialog(window, cx) {
+                            dlg.workbench
+                                .update(cx, |wb, cx| wb.activate_top_dialog(cx));
+                        }
+                        if !window.is_window_active() {
+                            dismiss_metro_tooltips(cx);
+                            dlg.session_popup = None;
+                            dlg.agent_sound_select_open = false;
+                            dlg.terminal_colors_select_open = false;
+                            dlg.tunnel_session_select_open = false;
+                            dlg.auth_method_select_open = false;
+                            dlg.proxy_kind_select_open = false;
+                            dlg.jump_profile_select_open = false;
+                            dlg.jump_auth_select_open = false;
+                            dlg.workbench.update(cx, |wb, wcx| {
+                                wb.font_select_open = false;
+                                wb.ui_font_select_open = false;
+                                wb.log_level_open = false;
+                                wcx.notify();
+                            });
+                            cx.notify();
+                        }
+                    })
+                    .detach();
+                    vcx.observe_window_bounds(window, |dlg, _, cx| {
+                        dlg.session_popup = None;
+                        dlg.agent_sound_select_open = false;
+                        dlg.terminal_colors_select_open = false;
+                        dlg.tunnel_session_select_open = false;
+                        dlg.auth_method_select_open = false;
+                        dlg.proxy_kind_select_open = false;
+                        dlg.jump_profile_select_open = false;
+                        dlg.jump_auth_select_open = false;
+                        dlg.workbench.update(cx, |wb, wcx| {
+                            wb.font_select_open = false;
+                            wb.ui_font_select_open = false;
+                            wb.log_level_open = false;
+                            wcx.notify();
+                        });
+                        cx.notify();
+                    })
+                    .detach();
+                });
+                let fh = view.read(dcx).focus_handle.clone();
+                window.focus(&fh, dcx);
+                view
+            }) {
+                wb_entity.update(app_cx, |wb, wcx| {
+                    wb.dialog_window = Some((modal, handle));
+                    wcx.notify();
+                });
+            } else {
+                wb_entity.update(app_cx, |wb, wcx| {
+                    if wb.layout.active_modal == Some(modal) {
+                        wb.on_dialog_closed(modal, wcx);
+                        wb.status_message = "Unable to open dialog window.".into();
+                        wcx.notify();
+                    }
+                });
+            }
+        });
+        cx.notify();
+    }
+
+    pub(in crate::shell) fn activate_top_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.native_confirmation_open {
+            if let Some(handle) = self.confirmation_window {
+                cx.defer(move |app| {
+                    let _ = handle.update(app, |dlg, window, cx| {
+                        window.activate_window();
+                        window.focus(&dlg.focus, cx);
+                    });
+                });
+            }
+        } else if let Some((_, handle)) = self.dialog_window {
+            cx.defer(move |app| {
+                let _ = handle.update(app, |dlg, window, cx| {
+                    window.activate_window();
+                    window.focus(&dlg.focus_handle, cx);
+                });
+            });
+        }
+    }
+
+    fn restore_suspended_dialog(&mut self, cx: &mut Context<Self>) {
+        if let Some((modal, handle, input)) = self.suspended_dialogs.pop() {
+            self.layout.active_modal = Some(modal);
+            self.dialog_window = Some((modal, handle));
+            self.active_input = input;
+            self.activate_top_dialog(cx);
+        } else {
+            self.layout.active_modal = None;
+            self.active_input = ActiveTextInput::None;
+        }
+        cx.notify();
+    }
+
+    pub fn close_modal_window(&mut self, cx: &mut Context<Self>) {
+        let modal = self.layout.active_modal;
+        let handle = self.dialog_window.map(|(_, handle)| handle);
+        if let Some(modal) = modal {
+            self.on_dialog_closed(modal, cx);
+        }
+        if let Some(handle) = handle {
+            cx.defer(move |app| {
+                let _ = handle.update(app, |_, window, _| window.remove_window());
+            });
+        }
+    }
+
+    pub fn toggle_modal_window(&mut self, modal: ActiveModal, cx: &mut Context<Self>) {
+        if self.layout.active_modal == Some(modal) {
+            self.close_modal_window(cx);
+        } else {
+            self.open_modal_window(modal, cx);
+        }
+    }
+
+    pub(in crate::shell) fn on_dialog_closed(
+        &mut self,
+        modal: ActiveModal,
+        cx: &mut Context<Self>,
+    ) {
+        if self.layout.active_modal != Some(modal) {
+            return;
+        }
+        self.commit_number_edit(cx);
+        // Clearing the active modal first avoids recursion when an MCP denial closes its UI.
+        self.layout.active_modal = None;
+        self.dialog_window = None;
+        self.font_select_open = false;
+        self.ui_font_select_open = false;
+        if modal == ActiveModal::McpApproval {
+            self.mcp_deny_pending_write(cx);
+        }
+        if modal == ActiveModal::Tunnels {
+            self.cancel_tunnel_edit(cx);
+        }
+        if modal == ActiveModal::JumpHost {
+            // The hop form is transient: drop the edit target and any typed
+            // secret so reopening always starts from a clean, add-mode form.
+            self.clear_jump_form();
+            if self.active_input == ActiveTextInput::JumpHostPassword
+                || matches!(
+                    self.active_input,
+                    ActiveTextInput::JumpHostUser
+                        | ActiveTextInput::JumpHostHost
+                        | ActiveTextInput::JumpHostPort
+                        | ActiveTextInput::JumpHostIdentityFile
+                )
+            {
+                self.active_input = ActiveTextInput::None;
+                self.edit_field = ActiveTextInput::None;
+            }
+        }
+        if matches!(modal, ActiveModal::NewSession | ActiveModal::ProxySettings) {
+            self.reset_session_draft();
+            self.editing_profile_id = None;
+            self.saving_as_profile = None;
+            self.editing_defaults = false;
+            self.draft_parent_folder = None;
+        }
+        self.restore_suspended_dialog(cx);
+    }
+
+    pub(in crate::shell) fn execute_palette_command(&mut self, code: u8, cx: &mut Context<Self>) {
+        if code == 2 {
+            self.open_modal_window(ActiveModal::NewSession, cx);
+            return;
+        }
+        self.close_modal_window(cx);
+        match code {
+            1 => self.spawn_tab_from_profile(ConnectionProfile::local_default(), cx),
+            3 => {
+                let next = self.layout.theme_mode.next();
+                self.set_theme_mode(next, cx);
+            }
+            4 => self.cycle_gutter_mode(cx),
+            6 => self.layout.right_panel_visible = !self.layout.right_panel_visible,
+            7 => self.layout.footer_sender_visible = !self.layout.footer_sender_visible,
+            8 => self.dispatch_sender(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+}

@@ -1,0 +1,363 @@
+diff --git a/src/grid/resize.rs b/src/grid/resize.rs
+index 37f9369..7018482 100644
+--- a/src/grid/resize.rs
++++ b/src/grid/resize.rs
+@@ -162,6 +162,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
+             };
+ 
+             // Add removed cells to previous row and reflow content.
++            last_row.inherit_output_time(row.first_output_unix_seconds());
+             last_row.append(&mut cells);
+ 
+             let cursor_buffer_line = self.lines - self.cursor.point.line.0 as usize - 1;
+@@ -252,12 +253,13 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
+         }
+ 
+         let mut new_raw = Vec::with_capacity(self.raw.len());
+-        let mut buffered: Option<Vec<T>> = None;
++        let mut buffered: Option<(Vec<T>, Option<u64>)> = None;
+ 
+         let mut rows = self.raw.take_all();
+         for (i, mut row) in rows.drain(..).enumerate().rev() {
+             // Append lines left over from the previous row.
+-            if let Some(buffered) = buffered.take() {
++            if let Some((buffered, timestamp)) = buffered.take() {
++                row.inherit_output_time(timestamp);
+                 // Add a column for every cell added before the cursor, if it goes beyond the new
+                 // width it is then later reflown.
+                 let cursor_buffer_line = self.lines - self.cursor.point.line.0 as usize - 1;
+@@ -311,6 +313,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
+                     }
+                 }
+ 
++                let source_time = row.first_output_unix_seconds();
+                 new_raw.push(row);
+ 
+                 // Set line as wrapped if cells got removed.
+@@ -330,7 +333,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
+                     }
+ 
+                     // Add removed cells to start of next row.
+-                    buffered = Some(wrapped);
++                    buffered = Some((wrapped, source_time));
+                     break;
+                 } else {
+                     // Reflow cursor if a line below it is deleted.
+@@ -354,6 +357,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
+                         wrapped.resize_with(columns, T::default);
+                     }
+                     row = Row::from_vec(wrapped, occ);
++                    row.inherit_output_time(source_time);
+ 
+                     if i < self.display_offset {
+                         // Since we added a new line, rotate up the viewport.
+diff --git a/src/grid/row.rs b/src/grid/row.rs
+index 040f724..6c3e6fd 100644
+--- a/src/grid/row.rs
++++ b/src/grid/row.rs
+@@ -3,6 +3,9 @@
+ use std::cmp::{max, min};
+ use std::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
+ use std::{ptr, slice};
++use std::sync::atomic::{AtomicU64, Ordering};
++
++static NEXT_IMAGE_ANCHOR: AtomicU64 = AtomicU64::new(1);
+ 
+ #[cfg(feature = "serde")]
+ use serde::{Deserialize, Serialize};
+@@ -17,6 +20,14 @@ use crate::term::cell::ResetDiscriminant;
+ pub struct Row<T> {
+     inner: Vec<T>,
+ 
++    // Non-serialized identity for inline image anchors. Zero means unassigned.
++    #[cfg_attr(feature = "serde", serde(skip))]
++    image_anchor: u64,
++
++    // First locally observed output time, following the row through scrolling.
++    #[cfg_attr(feature = "serde", serde(skip))]
++    first_output_unix_seconds: Option<u64>,
++
+     /// Maximum number of occupied entries.
+     ///
+     /// This is the upper bound on the number of elements in the row, which have been modified
+@@ -52,7 +63,7 @@ impl<T: Default> Row<T> {
+             inner.set_len(columns);
+         }
+ 
+-        Row { inner, occ: 0 }
++        Row { inner, occ: 0, image_anchor: 0, first_output_unix_seconds: None }
+     }
+ 
+     /// Increase the number of columns in the row.
+@@ -107,14 +118,57 @@ impl<T: Default> Row<T> {
+         }
+ 
+         self.occ = 0;
++        self.image_anchor = 0;
++        self.first_output_unix_seconds = None;
+     }
+ }
+ 
+ #[allow(clippy::len_without_is_empty)]
+ impl<T> Row<T> {
++    /// Time of the first locally observed output on this row, if any.
++    pub fn first_output_unix_seconds(&self) -> Option<u64> {
++        self.first_output_unix_seconds
++    }
++
++    /// Set the first output time only once while this row is retained.
++    pub fn mark_first_output(&mut self) {
++        if self.first_output_unix_seconds.is_none() {
++            self.first_output_unix_seconds = std::time::SystemTime::now()
++                .duration_since(std::time::UNIX_EPOCH).ok().map(|time| time.as_secs());
++        }
++    }
++
++    /// Clear a fully erased row's output time.
++    pub fn clear_output_time(&mut self) {
++        self.first_output_unix_seconds = None;
++    }
++
++    /// Inherit a timestamp when a row is split or merged during reflow.
++    pub fn inherit_output_time(&mut self, timestamp: Option<u64>) {
++        if let Some(timestamp) = timestamp {
++            self.first_output_unix_seconds = Some(self.first_output_unix_seconds.map_or(timestamp, |existing| existing.min(timestamp)));
++        }
++    }
++
++    /// Inline-image row identity; absent on unmarked or reset rows.
++    pub fn image_anchor(&self) -> Option<u64> {
++        (self.image_anchor != 0).then_some(self.image_anchor)
++    }
++
++    /// Assign an opaque identity which follows this row during scrolling.
++    pub fn ensure_image_anchor(&mut self) -> u64 {
++        if self.image_anchor == 0 {
++            self.image_anchor = NEXT_IMAGE_ANCHOR.fetch_add(1, Ordering::Relaxed);
++            if self.image_anchor == 0 {
++                self.image_anchor = NEXT_IMAGE_ANCHOR.fetch_add(1, Ordering::Relaxed);
++            }
++        }
++        self.image_anchor
++    }
++
+     #[inline]
+     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
+-        Row { inner: vec, occ }
++        Row { inner: vec, occ, image_anchor: 0, first_output_unix_seconds: None }
+     }
+ 
+     #[inline]
+@@ -156,7 +210,7 @@ impl<T> Row<T> {
+     where
+         T: GridCell,
+     {
+-        self.inner.iter().all(GridCell::is_empty)
++        self.image_anchor == 0 && self.inner.iter().all(GridCell::is_empty)
+     }
+ 
+     #[inline]
+diff --git a/src/grid/storage.rs b/src/grid/storage.rs
+index 6d7984d..2da7889 100644
+--- a/src/grid/storage.rs
++++ b/src/grid/storage.rs
+@@ -1,6 +1,5 @@
+ use std::cmp::max;
+ use std::mem;
+-use std::mem::MaybeUninit;
+ use std::ops::{Index, IndexMut};
+ 
+ #[cfg(feature = "serde")]
+@@ -142,37 +141,11 @@ impl<T> Storage<T> {
+         self.len
+     }
+ 
+-    /// Swap implementation for Row<T>.
+-    ///
+-    /// Exploits the known size of Row<T> to produce a slightly more efficient
+-    /// swap than going through slice::swap.
+-    ///
+-    /// The default implementation from swap generates 8 movups and 4 movaps
+-    /// instructions. This implementation achieves the swap in only 8 movups
+-    /// instructions.
++    /// Swap two whole rows, including their inline-image anchors.
+     pub fn swap(&mut self, a: Line, b: Line) {
+-        debug_assert_eq!(mem::size_of::<Row<T>>(), mem::size_of::<usize>() * 4);
+-
+         let a = self.compute_index(a);
+         let b = self.compute_index(b);
+-
+-        unsafe {
+-            // Cast to a qword array to opt out of copy restrictions and avoid
+-            // drop hazards. Byte array is no good here since for whatever
+-            // reason LLVM won't optimized it.
+-            let a_ptr = self.inner.as_mut_ptr().add(a) as *mut MaybeUninit<usize>;
+-            let b_ptr = self.inner.as_mut_ptr().add(b) as *mut MaybeUninit<usize>;
+-
+-            // Copy 1 qword at a time.
+-            //
+-            // The optimizer unrolls this loop and vectorizes it.
+-            let mut tmp: MaybeUninit<usize>;
+-            for i in 0..4 {
+-                tmp = *a_ptr.offset(i);
+-                *a_ptr.offset(i) = *b_ptr.offset(i);
+-                *b_ptr.offset(i) = tmp;
+-            }
+-        }
++        self.inner.swap(a, b);
+     }
+ 
+     /// Rotate the grid, moving all lines up/down in history.
+diff --git a/src/term/mod.rs b/src/term/mod.rs
+index 8eb6797..1155bb7 100644
+--- a/src/term/mod.rs
++++ b/src/term/mod.rs
+@@ -335,6 +335,9 @@ pub struct Config {
+     /// The maximum amount of scrolling history.
+     pub scrolling_history: usize,
+ 
++    /// Erase the primary viewport in place instead of moving its contents to history.
++    pub erase_display_in_place: bool,
++
+     /// Default cursor style to reset the cursor to.
+     pub default_cursor_style: CursorStyle,
+ 
+@@ -357,6 +360,7 @@ impl Default for Config {
+     fn default() -> Self {
+         Self {
+             scrolling_history: 10000,
++            erase_display_in_place: false,
+             semantic_escape_chars: SEMANTIC_ESCAPE_CHARS.to_owned(),
+             default_cursor_style: Default::default(),
+             vi_mode_cursor_style: Default::default(),
+@@ -646,6 +650,16 @@ impl<T> Term<T> {
+         &self.grid
+     }
+ 
++    /// Return the primary grid without switching screens or modifying parser state.
++    pub fn primary_grid(&self) -> &Grid<Cell> {
++        if self.mode.contains(TermMode::ALT_SCREEN) { &self.inactive_grid } else { &self.grid }
++    }
++
++    /// Mutable access to the primary grid without switching terminal state.
++    pub fn primary_grid_mut(&mut self) -> &mut Grid<Cell> {
++        if self.mode.contains(TermMode::ALT_SCREEN) { &mut self.inactive_grid } else { &mut self.grid }
++    }
++
+     /// Mutable access to the raw grid data structure.
+     pub fn grid_mut(&mut self) -> &mut Grid<Cell> {
+         &mut self.grid
+@@ -704,6 +718,11 @@ impl<T> Term<T> {
+         self.damage.resize(num_cols, num_lines);
+     }
+ 
++    /// Return the alternate grid without switching terminal state.
++    pub fn alternate_grid(&self) -> &Grid<Cell> {
++        if self.mode.contains(TermMode::ALT_SCREEN) { &self.grid } else { &self.inactive_grid }
++    }
++
+     /// Active terminal modes.
+     #[inline]
+     pub fn mode(&self) -> &TermMode {
+@@ -712,7 +731,13 @@ impl<T> Term<T> {
+ 
+     /// Swap primary and alternate screen buffer.
+     pub fn swap_alt(&mut self) {
+-        if !self.mode.contains(TermMode::ALT_SCREEN) {
++        self.swap_alt_with_clear(true);
++    }
++
++    // DEC 47 and 1047 switch without changing the saved primary cursor or
++    // clearing the target on entry; 1049 keeps the upstream clear/save behavior.
++    fn swap_alt_with_clear(&mut self, clear: bool) {
++        if clear && !self.mode.contains(TermMode::ALT_SCREEN) {
+             // Set alt screen cursor to the current primary screen cursor.
+             self.inactive_grid.cursor = self.grid.cursor.clone();
+ 
+@@ -982,6 +1007,8 @@ impl<T> Term<T> {
+     /// Write `c` to the cell at the cursor position.
+     #[inline(always)]
+     fn write_at_cursor(&mut self, c: char) {
++        let line = self.grid.cursor.point.line;
++        self.grid[line].mark_first_output();
+         let c = self.grid.cursor.charsets[self.active_charset].map(c);
+         let fg = self.grid.cursor.template.fg;
+         let bg = self.grid.cursor.template.bg;
+@@ -1421,6 +1448,8 @@ impl<T: EventListener> Handler for Term<T> {
+     /// Linefeed.
+     #[inline]
+     fn linefeed(&mut self) {
++        let line = self.grid.cursor.point.line;
++        self.grid[line].mark_first_output();
+         trace!("Linefeed");
+         let next = self.grid.cursor.point.line + 1;
+         if next == self.scroll_region.end {
+@@ -1430,6 +1459,10 @@ impl<T: EventListener> Handler for Term<T> {
+             self.grid.cursor.point.line += 1;
+             self.damage_cursor();
+         }
++        // A linefeed creates an observed row even before it receives text.
++        // Record the arrival time instead of displaying an invented fallback time.
++        let destination = self.grid.cursor.point.line;
++        self.grid[destination].mark_first_output();
+     }
+ 
+     /// Set current position as a tabstop.
+@@ -1648,7 +1681,11 @@ impl<T: EventListener> Handler for Term<T> {
+ 
+         self.damage.damage_line(point.line.0 as usize, left.0, right.0 - 1);
+ 
++        let columns = self.columns();
+         let row = &mut self.grid[point.line];
++        if left == Column(0) && right == Column(columns) {
++            row.clear_output_time();
++        }
+         for cell in &mut row[left..right] {
+             *cell = bg.into();
+         }
+@@ -1786,7 +1823,7 @@ impl<T: EventListener> Handler for Term<T> {
+                 self.selection = self.selection.take().filter(|s| !s.intersects_range(range));
+             },
+             ansi::ClearMode::All => {
+-                if self.mode.contains(TermMode::ALT_SCREEN) {
++                if self.mode.contains(TermMode::ALT_SCREEN) || self.config.erase_display_in_place {
+                     self.grid.reset_region(..);
+                 } else {
+                     let old_offset = self.grid.display_offset();
+@@ -1934,6 +1971,13 @@ impl<T: EventListener> Handler for Term<T> {
+     fn set_private_mode(&mut self, mode: PrivateMode) {
+         let mode = match mode {
+             PrivateMode::Named(mode) => mode,
++            PrivateMode::Unknown(mode @ (47 | 1047)) => {
++                if !self.mode.contains(TermMode::ALT_SCREEN) {
++                    self.swap_alt_with_clear(false);
++                }
++                trace!("Setting legacy alternate screen mode {mode}");
++                return;
++            },
+             PrivateMode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in set_private_mode");
+                 return;
+@@ -1997,6 +2041,14 @@ impl<T: EventListener> Handler for Term<T> {
+     fn unset_private_mode(&mut self, mode: PrivateMode) {
+         let mode = match mode {
+             PrivateMode::Named(mode) => mode,
++            PrivateMode::Unknown(mode @ (47 | 1047)) => {
++                if self.mode.contains(TermMode::ALT_SCREEN) {
++                    if mode == 1047 { self.grid.reset_region(..); }
++                    self.swap_alt_with_clear(false);
++                }
++                trace!("Unsetting legacy alternate screen mode {mode}");
++                return;
++            },
+             PrivateMode::Unknown(mode) => {
+                 debug!("Ignoring unknown mode {mode} in unset_private_mode");
+                 return;
+@@ -2084,6 +2136,7 @@ impl<T: EventListener> Handler for Term<T> {
+                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
+                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
+             },
++            PrivateMode::Unknown(47 | 1047) => self.mode.contains(TermMode::ALT_SCREEN).into(),
+             PrivateMode::Unknown(_) => ModeState::NotSupported,
+         };
+ 

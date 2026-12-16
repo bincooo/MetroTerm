@@ -1,0 +1,112 @@
+[workspace]
+members = [
+    "crates/metroterm-theme",
+    "crates/metroterm-i18n",
+    "crates/metroterm-ui",
+    "crates/metroterm-vt",
+    "crates/metroterm-session",
+    "crates/metroterm-filer",
+    "crates/metroterm-lock",
+    "crates/metroterm-logging",
+    "crates/metroterm-monitor",
+    "crates/metroterm-mcp",
+    "crates/metroterm-agent",
+    "crates/metroterm-sender",
+    "crates/metroterm-workspace",
+    "crates/metroterm-terminal",
+    "crates/metroterm-app",
+]
+default-members = ["crates/metroterm-app"]
+exclude = ["vendor/icy-sixel", "vendor/gpui-pre-linux"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0 OR MIT"
+
+[workspace.dependencies]
+# Internal workspace crates (layered architecture inspired by OxideTerm)
+metroterm-theme = { path = "crates/metroterm-theme" }
+metroterm-i18n = { path = "crates/metroterm-i18n" }
+metroterm-ui = { path = "crates/metroterm-ui" }
+metroterm-vt = { path = "crates/metroterm-vt" }
+metroterm-session = { path = "crates/metroterm-session" }
+metroterm-filer = { path = "crates/metroterm-filer" }
+metroterm-lock = { path = "crates/metroterm-lock" }
+metroterm-logging = { path = "crates/metroterm-logging" }
+metroterm-monitor = { path = "crates/metroterm-monitor" }
+metroterm-mcp = { path = "crates/metroterm-mcp" }
+metroterm-agent = { path = "crates/metroterm-agent" }
+metroterm-sender = { path = "crates/metroterm-sender" }
+metroterm-workspace = { path = "crates/metroterm-workspace" }
+metroterm-terminal = { path = "crates/metroterm-terminal" }
+
+# Desktop GPUI primitives and platform backend
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "wayland", "runtime_shaders", "x11", "inspector"] }
+vte = { version = "0.15", default-features = false }
+
+# PTY, Async Channels, Serialization & Utilities
+anyhow = "1.0"
+async-channel = "2.5"
+base64 = "0.22"
+bitflags = "2.6"
+flate2 = "1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6.0"
+libc = "0.2"
+log = "0.4"
+parking_lot = "0.12"
+portable-pty = "0.9"
+regex = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+unicode-width = "0.2"
+url = "2.5"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+
+# GUI dependencies (gpui, wgpu, alacritty_terminal, …) are unusably slow at the
+# default dev `opt-level = 0`: the frame pipeline can't keep up with continuous
+# input, so typed text only appears when the key is released. Optimize the
+# dependencies in dev (and the workspace a little) so `cargo run` renders
+# smoothly; the first rebuild after changing this is slow, later ones are cached.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 16
+panic = "abort"
+strip = "symbols"
+opt-level = 2
+
+[profile.release.package.metroterm-app]
+strip = "debuginfo"
+
+# NOTE: `gpui-pre` is resolved from crates.io (version = "=0.3.14").
+# `gpui-pre-linux` is a local copy of 0.3.14 with two patches: X11 mouse input is
+# clipped to the visible surface (transparent shadow margins must pass clicks
+# through), and window corners load the cursor theme's per-corner glyphs
+# (`top_left_corner`, ...) instead of the diagonal double arrow; see
+# `vendor/README.md`.
+
+# Read-only primary-grid access and legacy alternate-screen compatibility.
+# (vendor/alacritty_terminal is the patched local copy and must stay patched.)
+[patch.crates-io]
+alacritty_terminal = { path = "vendor/alacritty_terminal" }
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+icy_sixel = { path = "vendor/icy-sixel" }

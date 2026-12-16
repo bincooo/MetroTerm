@@ -1,0 +1,51 @@
+[package]
+name = "metroterm-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "metroterm"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-channel.workspace = true
+gpui.workspace = true
+gpui-platform.workspace = true
+log.workspace = true
+libc.workspace = true
+open = "5.4"
+rodio = { version = "0.20", default-features = false, features = ["wav"] }
+tempfile = "3.27"
+dirs.workspace = true
+metroterm-filer.workspace = true
+metroterm-i18n.workspace = true
+metroterm-lock.workspace = true
+metroterm-logging.workspace = true
+chrono.workspace = true
+metroterm-terminal.workspace = true
+metroterm-monitor.workspace = true
+metroterm-mcp.workspace = true
+metroterm-sender.workspace = true
+metroterm-session.workspace = true
+metroterm-theme.workspace = true
+metroterm-ui.workspace = true
+metroterm-vt.workspace = true
+metroterm-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1.8"
+url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6.2"
+x11rb = { version = "0.13.2", features = ["screensaver"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+

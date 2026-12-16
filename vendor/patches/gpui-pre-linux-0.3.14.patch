@@ -1,0 +1,503 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 8166df3..81a107a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -247,6 +247,7 @@ features = [
+     "xinput",
+     "cursor",
+     "resource_manager",
++    "shape",
+     "sync",
+     "dri3",
+ ]
+diff --git a/src/linux/platform.rs b/src/linux/platform.rs
+index c9bbd2d..07f558c 100644
+--- a/src/linux/platform.rs
++++ b/src/linux/platform.rs
+@@ -43,7 +43,7 @@ use gpui::{
+     WindowButtonLayout, WindowParams, WindowingModes, WindowingRequest,
+ };
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+-use gpui::{Pixels, Point, px};
++use gpui::{Bounds, Pixels, Point, px};
+ 
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+ pub(crate) const SCROLL_LINES: f32 = 3.0;
+@@ -1390,6 +1390,80 @@ pub(super) fn cursor_style_to_icon_names(style: CursorStyle) -> &'static [&'stat
+     }
+ }
+ 
++/// The physical corner of a window that a diagonal resize cursor belongs to.
++///
++/// `CursorStyle` only has one variant per diagonal, so the pointer position has
++/// to disambiguate which of the two corners under it is meant.
++#[cfg(any(feature = "wayland", feature = "x11"))]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub(super) enum CursorCorner {
++    TopLeft,
++    TopRight,
++    BottomLeft,
++    BottomRight,
++}
++
++/// Theme cursor names for a window corner, most specific first.
++///
++/// Linux desktops (Linux Mint's Bibata theme, Adwaita, ...) draw the corner
++/// resize cursor as an angle that hugs the corner and publish it under the
++/// `*_corner` names. `size_fdiag`/`size_bdiag` are the generic diagonal double
++/// arrows, so they are only kept as fallbacks for themes without the dedicated
++/// corner glyphs.
++#[cfg(any(feature = "wayland", feature = "x11"))]
++pub(super) fn corner_cursor_icon_names(corner: CursorCorner) -> &'static [&'static str] {
++    match corner {
++        CursorCorner::TopLeft => &[
++            "top_left_corner",
++            "nw-resize",
++            "size_fdiag",
++            "bd_double_arrow",
++            "nwse-resize",
++        ],
++        CursorCorner::TopRight => &[
++            "top_right_corner",
++            "ne-resize",
++            "size_bdiag",
++            "nesw-resize",
++            "fd_double_arrow",
++        ],
++        CursorCorner::BottomLeft => &[
++            "bottom_left_corner",
++            "sw-resize",
++            "size_bdiag",
++            "nesw-resize",
++            "fd_double_arrow",
++        ],
++        CursorCorner::BottomRight => &[
++            "bottom_right_corner",
++            "se-resize",
++            "size_fdiag",
++            "bd_double_arrow",
++            "nwse-resize",
++        ],
++    }
++}
++
++/// Which corner of `bounds` the pointer is over, when `style` is one of the
++/// two diagonal resize styles. `None` means the style is unrelated, or the
++/// pointer is not in either of the corners that style covers.
++#[cfg(any(feature = "wayland", feature = "x11"))]
++pub(super) fn diagonal_resize_corner(
++    style: CursorStyle,
++    position: Point<Pixels>,
++    bounds: Bounds<Pixels>,
++) -> Option<CursorCorner> {
++    let left = f32::from(position.x) < f32::from(bounds.size.width) / 2.0;
++    let top = f32::from(position.y) < f32::from(bounds.size.height) / 2.0;
++    match (style, left, top) {
++        (CursorStyle::ResizeUpLeftDownRight, true, true) => Some(CursorCorner::TopLeft),
++        (CursorStyle::ResizeUpLeftDownRight, false, false) => Some(CursorCorner::BottomRight),
++        (CursorStyle::ResizeUpRightDownLeft, false, true) => Some(CursorCorner::TopRight),
++        (CursorStyle::ResizeUpRightDownLeft, true, false) => Some(CursorCorner::BottomLeft),
++        _ => None,
++    }
++}
++
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+ pub(super) fn log_cursor_icon_warning(message: impl std::fmt::Display) {
+     if let Ok(xcursor_path) = env::var("XCURSOR_PATH") {
+@@ -2210,3 +2284,97 @@ mod display_mode_tests {
+         );
+     }
+ }
++
++#[cfg(all(test, any(feature = "wayland", feature = "x11")))]
++mod corner_cursor_tests {
++    use super::*;
++    use gpui::{Bounds, point, px, size};
++
++    fn bounds() -> Bounds<Pixels> {
++        Bounds::new(point(px(0.0), px(0.0)), size(px(800.0), px(600.0)))
++    }
++
++    #[test]
++    fn diagonal_styles_resolve_to_the_corner_under_the_pointer() {
++        let bounds = bounds();
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpLeftDownRight,
++                point(px(10.0), px(10.0)),
++                bounds
++            ),
++            Some(CursorCorner::TopLeft)
++        );
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpLeftDownRight,
++                point(px(790.0), px(590.0)),
++                bounds
++            ),
++            Some(CursorCorner::BottomRight)
++        );
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpRightDownLeft,
++                point(px(790.0), px(10.0)),
++                bounds
++            ),
++            Some(CursorCorner::TopRight)
++        );
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpRightDownLeft,
++                point(px(10.0), px(590.0)),
++                bounds
++            ),
++            Some(CursorCorner::BottomLeft)
++        );
++    }
++
++    #[test]
++    fn corners_outside_the_style_diagonal_and_other_styles_are_left_alone() {
++        let bounds = bounds();
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpLeftDownRight,
++                point(px(790.0), px(10.0)),
++                bounds
++            ),
++            None
++        );
++        assert_eq!(
++            diagonal_resize_corner(
++                CursorStyle::ResizeUpRightDownLeft,
++                point(px(10.0), px(10.0)),
++                bounds
++            ),
++            None
++        );
++        assert_eq!(
++            diagonal_resize_corner(CursorStyle::Arrow, point(px(10.0), px(10.0)), bounds),
++            None
++        );
++    }
++
++    #[test]
++    fn corner_names_prefer_theme_corner_glyphs() {
++        for corner in [
++            CursorCorner::TopLeft,
++            CursorCorner::TopRight,
++            CursorCorner::BottomLeft,
++            CursorCorner::BottomRight,
++        ] {
++            let names = corner_cursor_icon_names(corner);
++            assert!(matches!(
++                names,
++                [
++                    "top_left_corner"
++                        | "top_right_corner"
++                        | "bottom_left_corner"
++                        | "bottom_right_corner",
++                    ..,
++                ]
++            ));
++        }
++    }
++}
+diff --git a/src/linux/x11/client.rs b/src/linux/x11/client.rs
+index e21f019..f0f7fad 100644
+--- a/src/linux/x11/client.rs
++++ b/src/linux/x11/client.rs
+@@ -49,7 +49,8 @@ use super::{
+ };
+ 
+ use crate::linux::{
+-    DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
++    CursorCorner, DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, corner_cursor_icon_names,
++    cursor_style_to_icon_names, diagonal_resize_corner, get_xkb_compose_state,
+     is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
+     log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
+     platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
+@@ -179,6 +180,32 @@ struct ScrollAxisState {
+     scroll_value: Option<f32>,
+ }
+ 
++/// The cursor icon to load for a window: the requested style plus, for the two
++/// diagonal resize styles, the corner the pointer is over. Linux themes name
++/// the four corners individually (`top_left_corner`, ...), so the style alone is
++/// not enough to load the glyph a window manager would show at that corner.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++pub(crate) struct CursorIconSpec {
++    style: CursorStyle,
++    corner: Option<CursorCorner>,
++}
++
++impl CursorIconSpec {
++    fn new(style: CursorStyle) -> Self {
++        Self {
++            style,
++            corner: None,
++        }
++    }
++
++    fn icon_names(self) -> &'static [&'static str] {
++        match self.corner {
++            Some(corner) => corner_cursor_icon_names(corner),
++            None => cursor_style_to_icon_names(self.style),
++        }
++    }
++}
++
+ pub struct X11ClientState {
+     /// A weak pointer to this state, for event-loop callbacks registered by its methods.
+     this: X11ClientStatePtr,
+@@ -192,6 +219,10 @@ pub struct X11ClientState {
+     pub(crate) last_click: Instant,
+     pub(crate) last_mouse_button: Option<MouseButton>,
+     pub(crate) last_location: Point<Pixels>,
++    /// Pointer position in the focused window, in logical pixels, from the last
++    /// motion or enter event. Used to resolve a diagonal resize style to the
++    /// corner glyph the pointer is actually over.
++    pub(crate) pointer_location: Option<Point<Pixels>>,
+     pub(crate) current_count: usize,
+     pub(crate) pinch_scale: f32,
+ 
+@@ -226,8 +257,8 @@ pub struct X11ClientState {
+     pub(crate) composing: bool,
+     pub(crate) pre_key_char_down: Option<Keystroke>,
+     pub(crate) cursor_handle: cursor::Handle,
+-    pub(crate) cursor_styles: HashMap<xproto::Window, CursorStyle>,
+-    pub(crate) cursor_cache: HashMap<CursorStyle, Option<xproto::Cursor>>,
++    pub(crate) cursor_styles: HashMap<xproto::Window, CursorIconSpec>,
++    pub(crate) cursor_cache: HashMap<CursorIconSpec, Option<xproto::Cursor>>,
+     pub(crate) invisible_cursor_cache: Option<xproto::Cursor>,
+     pub(crate) cursor_hidden_window: Option<xproto::Window>,
+ 
+@@ -515,6 +546,7 @@ impl X11Connection {
+                 last_click: Instant::now(),
+                 last_mouse_button: None,
+                 last_location: Point::new(px(0.0), px(0.0)),
++                pointer_location: None,
+                 current_count: 0,
+                 pinch_scale: 1.0,
+                 gpu_context: Rc::new(RefCell::new(None)),
+@@ -1339,16 +1371,17 @@ impl X11Client {
+                 if window.is_blocked() {
+                     // We want to set the cursor to the default arrow
+                     // when the window is blocked
+-                    let style = CursorStyle::Arrow;
++                    let spec = CursorIconSpec::new(CursorStyle::Arrow);
+ 
+-                    let current_style = state
++                    let current_spec = state
+                         .cursor_styles
+                         .get(&window.x_window)
+-                        .unwrap_or(&CursorStyle::Arrow);
+-                    if *current_style != style
+-                        && let Some(cursor) = state.get_cursor_icon(style)
++                        .copied()
++                        .unwrap_or_else(|| CursorIconSpec::new(CursorStyle::Arrow));
++                    if current_spec != spec
++                        && let Some(cursor) = state.get_cursor_icon(spec)
+                     {
+-                        state.cursor_styles.insert(window.x_window, style);
++                        state.cursor_styles.insert(window.x_window, spec);
+                         check_reply(
+                             || "Failed to set cursor style",
+                             state.xcb_connection.change_window_attributes(
+@@ -1368,6 +1401,7 @@ impl X11Client {
+                     px(event.event_x as f32 / u16::MAX as f32 / state.scale_factor),
+                     px(event.event_y as f32 / u16::MAX as f32 / state.scale_factor),
+                 );
++                state.pointer_location = Some(position);
+                 let modifiers = modifiers_from_xinput_info(event.mods);
+                 state.modifiers = modifiers;
+                 drop(state);
+@@ -1398,6 +1432,10 @@ impl X11Client {
+                 window.set_hovered(true);
+                 let mut state = self.0.borrow_mut();
+                 state.mouse_focused_window = Some(event.event);
++                state.pointer_location = Some(point(
++                    px(event.event_x as f32 / u16::MAX as f32 / state.scale_factor),
++                    px(event.event_y as f32 / u16::MAX as f32 / state.scale_factor),
++                ));
+                 state.restore_cursor_after_hide();
+             }
+             Event::XinputLeave(event) if event.mode == xinput::NotifyMode::NORMAL => {
+@@ -1406,6 +1444,7 @@ impl X11Client {
+                 // Set last scroll values to `None` so that a large delta isn't created if scrolling is done outside the window (the valuator is global)
+                 reset_all_pointer_device_scroll_positions(&mut state.pointer_device_states);
+                 state.mouse_focused_window = None;
++                state.pointer_location = None;
+                 let pressed_button = pressed_button_from_mask(event.buttons[0]);
+                 let position = point(
+                     px(event.event_x as f32 / u16::MAX as f32 / state.scale_factor),
+@@ -1758,30 +1797,32 @@ impl X11Client {
+         let Some(focused_window) = state.mouse_focused_window else {
+             return;
+         };
+-        let current_style = state
++        let spec = state.cursor_icon_spec(style, focused_window);
++        let current_spec = state
+             .cursor_styles
+             .get(&focused_window)
+-            .unwrap_or(&CursorStyle::Arrow);
++            .copied()
++            .unwrap_or_else(|| CursorIconSpec::new(CursorStyle::Arrow));
+ 
+         let window = state
+             .mouse_focused_window
+             .and_then(|w| state.windows.get(&w));
+ 
+-        let should_change = *current_style != style
+-            && (window.is_none() || window.is_some_and(|w| !w.is_blocked()));
++        let should_change =
++            current_spec != spec && (window.is_none() || window.is_some_and(|w| !w.is_blocked()));
+ 
+         if !should_change {
+             return;
+         }
+ 
+-        state.cursor_styles.insert(focused_window, style);
++        state.cursor_styles.insert(focused_window, spec);
+ 
+         // Don't clobber the invisible cursor; restore reads back from `cursor_styles`.
+         if state.cursor_hidden_window == Some(focused_window) {
+             return;
+         }
+ 
+-        let Some(cursor) = state.get_cursor_icon(style) else {
++        let Some(cursor) = state.get_cursor_icon(spec) else {
+             return;
+         };
+ 
+@@ -2087,14 +2128,25 @@ impl X11ClientState {
+             .expect("Failed to initialize window refresh timer")
+     }
+ 
+-    fn get_cursor_icon(&mut self, style: CursorStyle) -> Option<xproto::Cursor> {
+-        if let Some(cursor) = self.cursor_cache.get(&style) {
++    /// Resolve the icon to load for `style`. The diagonal resize styles cover
++    /// two corners each; when the pointer sits over one of them, load that
++    /// corner's glyph so the cursor matches what the window manager shows.
++    fn cursor_icon_spec(&self, style: CursorStyle, x_window: xproto::Window) -> CursorIconSpec {
++        let corner = self
++            .pointer_location
++            .zip(self.windows.get(&x_window).map(|window| window.bounds()))
++            .and_then(|(position, bounds)| diagonal_resize_corner(style, position, bounds));
++        CursorIconSpec { style, corner }
++    }
++
++    fn get_cursor_icon(&mut self, spec: CursorIconSpec) -> Option<xproto::Cursor> {
++        if let Some(cursor) = self.cursor_cache.get(&spec) {
+             return *cursor;
+         }
+ 
+         let result = 'outer: {
+             let mut errors = String::new();
+-            let cursor_icon_names = cursor_style_to_icon_names(style);
++            let cursor_icon_names = spec.icon_names();
+             for cursor_icon_name in cursor_icon_names {
+                 match self
+                     .cursor_handle
+@@ -2147,7 +2199,7 @@ impl X11ClientState {
+             }
+         };
+ 
+-        self.cursor_cache.insert(style, cursor);
++        self.cursor_cache.insert(spec, cursor);
+         cursor
+     }
+ 
+@@ -2192,15 +2244,15 @@ impl X11ClientState {
+         let Some(hidden_window) = self.cursor_hidden_window.take() else {
+             return;
+         };
+-        let style = self
++        let spec = self
+             .cursor_styles
+             .get(&hidden_window)
+             .copied()
+-            .unwrap_or(CursorStyle::Arrow);
+-        let Some(cursor) = self.get_cursor_icon(style) else {
++            .unwrap_or_else(|| CursorIconSpec::new(CursorStyle::Arrow));
++        let Some(cursor) = self.get_cursor_icon(spec) else {
+             log::warn!(
+                 "X11: no cursor icon available to restore {:?} after hide; cursor may stay invisible",
+-                style
++                spec.style
+             );
+             return;
+         };
+diff --git a/src/linux/x11/window.rs b/src/linux/x11/window.rs
+index fc280b8..ff179b3 100644
+--- a/src/linux/x11/window.rs
++++ b/src/linux/x11/window.rs
+@@ -21,6 +21,7 @@ use x11rb::{
+     errors::ConnectionError,
+     properties::{WmHints, WmSizeHints},
+     protocol::{
++        shape::{self, ConnectionExt as _},
+         sync,
+         xinput::{self, ConnectionExt as _},
+         xproto::{self, ClientMessageEvent, ConnectionExt, TranslateCoordinatesReply},
+@@ -1054,6 +1055,11 @@ impl X11Window {
+ }
+ 
+ impl X11WindowStatePtr {
++    /// The window's current bounds, in logical pixels.
++    pub(crate) fn bounds(&self) -> Bounds<Pixels> {
++        self.state.borrow().bounds
++    }
++
+     pub fn should_close(&self) -> bool {
+         let mut cb = self.callbacks.borrow_mut();
+         if let Some(mut should_close) = cb.should_close.take() {
+@@ -1946,6 +1952,49 @@ impl PlatformWindow for X11Window {
+         }
+     }
+ 
++    fn set_input_region(&self, region: Option<&[Bounds<Pixels>]>) {
++        // Clip the X input region with the SHAPE extension so transparent shadow
++        // margins pass clicks through to the windows underneath instead of
++        // swallowing them.
++        let state = self.0.state.borrow();
++        let scale = state.scale_factor;
++        let to_device = |value: Pixels| (f32::from(value) * scale).round();
++        let rectangles: Vec<xproto::Rectangle> = match region {
++            // No region restores the whole window as the input region.
++            None => vec![xproto::Rectangle {
++                x: 0,
++                y: 0,
++                width: to_device(state.bounds.size.width).clamp(1.0, f32::from(u16::MAX)) as u16,
++                height: to_device(state.bounds.size.height).clamp(1.0, f32::from(u16::MAX)) as u16,
++            }],
++            Some(rects) => rects
++                .iter()
++                .map(|rect| xproto::Rectangle {
++                    x: to_device(rect.origin.x).clamp(f32::from(i16::MIN), f32::from(i16::MAX))
++                        as i16,
++                    y: to_device(rect.origin.y).clamp(f32::from(i16::MIN), f32::from(i16::MAX))
++                        as i16,
++                    width: to_device(rect.size.width).clamp(1.0, f32::from(u16::MAX)) as u16,
++                    height: to_device(rect.size.height).clamp(1.0, f32::from(u16::MAX)) as u16,
++                })
++                .collect(),
++        };
++        drop(state);
++        if let Err(error) = self.0.xcb.shape_rectangles(
++            shape::SO::SET,
++            shape::SK::INPUT,
++            xproto::ClipOrdering::UNSORTED,
++            self.0.x_window,
++            0,
++            0,
++            &rectangles,
++        ) {
++            log::warn!("x11: failed to set input region: {error}");
++            return;
++        }
++        xcb_flush(&self.0.xcb);
++    }
++
+     fn request_decorations(&self, mut decorations: gpui::WindowDecorations) {
+         let mut state = self.0.state.borrow_mut();
+ 

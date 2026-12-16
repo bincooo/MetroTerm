@@ -1,0 +1,726 @@
+diff --git a/src/decoder/dcs_stream.rs b/src/decoder/dcs_stream.rs
+index a9bc984..e92998d 100644
+--- a/src/decoder/dcs_stream.rs
++++ b/src/decoder/dcs_stream.rs
+@@ -105,7 +105,11 @@ impl<'a> SixelDcsStreamDecoder<'a> {
+         let mut consumed = 0;
+         loop {
+             match self.phase {
+-                Phase::Failed => return Err(SixelError::InvalidData("DCS stream decoder has failed".into())),
++                Phase::Failed => {
++                    return Err(SixelError::InvalidData(
++                        "DCS stream decoder has failed".into(),
++                    ))
++                }
+                 Phase::End(status) => return Ok(SixelDcsFeedResult { consumed, status }),
+                 _ if consumed == bytes.len() => {
+                     return Ok(SixelDcsFeedResult {
+@@ -132,12 +136,21 @@ impl<'a> SixelDcsStreamDecoder<'a> {
+                     let settings = self.header.push(bytes[consumed])?;
+                     consumed += 1;
+                     if let Some(settings) = settings {
+-                        self.payload = Some(self.owner.take().expect("header owns decoder").begin_frame(settings)?);
++                        self.payload = Some(
++                            self.owner
++                                .take()
++                                .expect("header owns decoder")
++                                .begin_frame(settings)?,
++                        );
+                         self.phase = Phase::Payload;
+                     }
+                 }
+                 Phase::Payload => {
+-                    let progress = self.payload.as_mut().expect("payload initialized after header").feed(&bytes[consumed..])?;
++                    let progress = self
++                        .payload
++                        .as_mut()
++                        .expect("payload initialized after header")
++                        .feed(&bytes[consumed..])?;
+                     consumed += progress.consumed;
+                     if let SixelFeedStatus::Terminated(byte) = progress.status {
+                         self.phase = match byte {
+@@ -175,9 +188,17 @@ impl<'a> SixelDcsStreamDecoder<'a> {
+     /// palette changes. For intentionally unterminated payloads use [`SixelDecoder::begin_frame`].
+     pub fn finish(mut self) -> Result<SixelImage> {
+         match self.phase {
+-            Phase::End(_) => self.payload.take().expect("terminal state has payload").finish(),
+-            Phase::Failed => Err(SixelError::InvalidData("DCS stream decoder has failed".into())),
+-            _ => Err(SixelError::InvalidData("incomplete SIXEL DCS sequence".into())),
++            Phase::End(_) => self
++                .payload
++                .take()
++                .expect("terminal state has payload")
++                .finish(),
++            Phase::Failed => Err(SixelError::InvalidData(
++                "DCS stream decoder has failed".into(),
++            )),
++            _ => Err(SixelError::InvalidData(
++                "incomplete SIXEL DCS sequence".into(),
++            )),
+         }
+     }
+ 
+diff --git a/src/decoder.rs b/src/decoder.rs
+index 0ca59d8..fbc3a85 100644
+--- a/src/decoder.rs
++++ b/src/decoder.rs
+@@ -1,9 +1,16 @@
+ use crate::{
+     sixel_image::{BackgroundMode, PixelAspectRatio, SixelImage},
+-    Result, SixelError, SIXEL_HEIGHT_LIMIT, SIXEL_PALETTE_MAX, SIXEL_REPEAT_MAX, SIXEL_WIDTH_LIMIT,
++    Result, SixelError, SIXEL_PALETTE_MAX, SIXEL_REPEAT_MAX,
+ };
+ 
+-use crate::{SIXEL_CELL_HEIGHT, SIXEL_MAX_PIXELS as MAX_PIXELS};
++use crate::SIXEL_CELL_HEIGHT;
++
++// MetroTerm's untrusted terminal input limits. These limits are enforced before
++// the canvas grows or a repeated span is painted, including streaming decoding.
++const SIXEL_WIDTH_LIMIT: usize = 4096;
++const SIXEL_HEIGHT_LIMIT: usize = 4096;
++const MAX_PIXELS: usize = 4_194_304;
++const MAX_PAINT_PIXELS: usize = 33_554_432;
+ 
+ mod dcs_stream;
+ pub use dcs_stream::{SixelDcsFeedResult, SixelDcsFeedStatus, SixelDcsStreamDecoder};
+@@ -214,7 +221,9 @@ impl<'a> AnsiPayload<'a> {
+     fn parse_dcs(bytes: &'a [u8], mut idx: usize) -> Result<Self> {
+         let mut header = DcsHeader::new();
+         let settings = loop {
+-            let byte = *bytes.get(idx).ok_or_else(|| SixelError::InvalidData("missing SIXEL DCS command".into()))?;
++            let byte = *bytes
++                .get(idx)
++                .ok_or_else(|| SixelError::InvalidData("missing SIXEL DCS command".into()))?;
+             idx += 1;
+             if let Some(settings) = header.push(byte)? {
+                 break settings;
+@@ -246,7 +255,11 @@ impl DcsHeader {
+         }
+         if byte == b'q' {
+             let params = self.0.finish();
+-            let param = |index: usize| params.get(index).map(|&value| value.min(i32::from(u16::MAX)) as u16);
++            let param = |index: usize| {
++                params
++                    .get(index)
++                    .map(|&value| value.min(i32::from(u16::MAX)) as u16)
++            };
+             return Ok(Some(DcsSettings::new(param(0), param(1), param(2))));
+         }
+         if terminates_sixel(byte) {
+@@ -310,7 +323,9 @@ impl Default for SixelDecoder {
+ impl SixelDecoder {
+     /// Creates a decoder initialized with the standard SIXEL palette.
+     pub fn new() -> Self {
+-        Self { palette: Palette::new() }
++        Self {
++            palette: Palette::new(),
++        }
+     }
+ 
+     /// Decodes a complete ANSI DCS sequence while preserving color registers.
+@@ -418,7 +433,10 @@ impl SixelStreamDecoder<'_> {
+     /// Once terminated, further calls consume zero bytes and return the same status.
+     /// On error, no consumed count is returned: discard this payload using the outer ANSI parser.
+     pub fn feed(&mut self, bytes: &[u8]) -> Result<SixelFeedResult> {
+-        let frame = self.frame.as_mut().ok_or_else(|| SixelError::InvalidData("stream decoder has failed".into()))?;
++        let frame = self
++            .frame
++            .as_mut()
++            .ok_or_else(|| SixelError::InvalidData("stream decoder has failed".into()))?;
+         if let Some(byte) = self.terminator {
+             return Ok(SixelFeedResult {
+                 consumed: 0,
+@@ -445,11 +463,17 @@ impl SixelStreamDecoder<'_> {
+     /// After CAN/SUB or another terminator it returns the partial image. Call [`Self::abort`]
+     /// instead to discard it. Errors, including errors discovered at EOF, never commit a palette.
+     pub fn finish(mut self) -> Result<SixelImage> {
+-        let frame = self.frame.as_mut().ok_or_else(|| SixelError::InvalidData("stream decoder has failed".into()))?;
++        let frame = self
++            .frame
++            .as_mut()
++            .ok_or_else(|| SixelError::InvalidData("stream decoder has failed".into()))?;
+         frame.finish_command()?;
+-        let aspect_ratio = frame
+-            .raster_aspect_ratio
+-            .unwrap_or_else(|| self.settings.aspect_ratio.map(PixelAspectRatio::from_p1).unwrap_or_default());
++        let aspect_ratio = frame.raster_aspect_ratio.unwrap_or_else(|| {
++            self.settings
++                .aspect_ratio
++                .map(PixelAspectRatio::from_p1)
++                .unwrap_or_default()
++        });
+         let (pixels, width, height) = frame.finalize()?;
+ 
+         // Mirrors the decoded pixels: only P2=1 leaves undrawn pixels transparent.
+@@ -476,6 +500,7 @@ struct FrameDecoder {
+     color_index: usize,
+     current_color: [u8; 4], // RGBA with alpha channel
+     repeat: usize,
++    painted_pixels: usize,
+     pos_x: usize,
+     pos_y: usize,
+     max_x: usize,
+@@ -518,7 +543,10 @@ impl<const N: usize> Parameters<N> {
+     fn push(&mut self, byte: u8) -> bool {
+         match byte {
+             b'0'..=b'9' => {
+-                self.current = self.current.saturating_mul(10).saturating_add(i32::from(byte - b'0'));
++                self.current = self
++                    .current
++                    .saturating_mul(10)
++                    .saturating_add(i32::from(byte - b'0'));
+                 self.pending = true;
+             }
+             b';' => {
+@@ -568,6 +596,7 @@ impl FrameDecoder {
+             color_index: 0,
+             current_color,
+             repeat,
++            painted_pixels: 0,
+             pos_x: 0,
+             pos_y: 0,
+             max_x: 0,
+@@ -633,7 +662,9 @@ impl FrameDecoder {
+             }
+             let consumed = match &mut self.command {
+                 PayloadCommand::Repeat(value) if byte.is_ascii_digit() => {
+-                    *value = value.saturating_mul(10).saturating_add(usize::from(byte - b'0'));
++                    *value = value
++                        .saturating_mul(10)
++                        .saturating_add(usize::from(byte - b'0'));
+                     true
+                 }
+                 PayloadCommand::Color(params) => params.push(byte),
+@@ -653,7 +684,10 @@ impl FrameDecoder {
+                 }
+                 b'-' => {
+                     self.pos_x = 0;
+-                    self.pos_y = self.pos_y.checked_add(SIXEL_CELL_HEIGHT).ok_or(SixelError::IntegerOverflow)?;
++                    self.pos_y = self
++                        .pos_y
++                        .checked_add(SIXEL_CELL_HEIGHT)
++                        .ok_or(SixelError::IntegerOverflow)?;
+                 }
+                 b'!' => self.command = PayloadCommand::Repeat(0),
+                 b'#' => self.command = PayloadCommand::Color(Parameters::new()),
+@@ -695,16 +729,27 @@ impl FrameDecoder {
+         let span = self.repeat.max(1);
+         self.repeat = 1;
+ 
+-        let width_needed = self.pos_x + span;
+-        let height_needed = self.pos_y + SIXEL_CELL_HEIGHT;
+-
+-        // Quick overflow check
+-        if width_needed > SIXEL_WIDTH_LIMIT || height_needed > SIXEL_HEIGHT_LIMIT {
+-            return Err(SixelError::InvalidData("malformed SIXEL data".to_string()));
++        let width_needed = self
++            .pos_x
++            .checked_add(span)
++            .ok_or(SixelError::IntegerOverflow)?;
++        let height_needed = self
++            .pos_y
++            .checked_add(SIXEL_CELL_HEIGHT)
++            .ok_or(SixelError::IntegerOverflow)?;
++        self.guard_dimensions(width_needed, height_needed)?;
++
++        let work = span.saturating_mul(bits.count_ones() as usize);
++        self.painted_pixels = self.painted_pixels.saturating_add(work);
++        if self.painted_pixels > MAX_PAINT_PIXELS {
++            return Err(SixelError::InvalidData(
++                "SIXEL painting work limit exceeded".to_string(),
++            ));
+         }
+ 
+         if width_needed > self.canvas.width || height_needed > self.canvas.height {
+-            self.canvas.ensure_visible(width_needed, height_needed, self.background)?;
++            self.canvas
++                .ensure_visible(width_needed, height_needed, self.background)?;
+         }
+ 
+         // Use cached color for performance
+@@ -717,23 +762,28 @@ impl FrameDecoder {
+             touched = true;
+         }
+         if (bits & 0b000010) != 0 {
+-            self.canvas.paint_span(self.pos_y + 1, self.pos_x, span, color);
++            self.canvas
++                .paint_span(self.pos_y + 1, self.pos_x, span, color);
+             touched = true;
+         }
+         if (bits & 0b000100) != 0 {
+-            self.canvas.paint_span(self.pos_y + 2, self.pos_x, span, color);
++            self.canvas
++                .paint_span(self.pos_y + 2, self.pos_x, span, color);
+             touched = true;
+         }
+         if (bits & 0b001000) != 0 {
+-            self.canvas.paint_span(self.pos_y + 3, self.pos_x, span, color);
++            self.canvas
++                .paint_span(self.pos_y + 3, self.pos_x, span, color);
+             touched = true;
+         }
+         if (bits & 0b010000) != 0 {
+-            self.canvas.paint_span(self.pos_y + 4, self.pos_x, span, color);
++            self.canvas
++                .paint_span(self.pos_y + 4, self.pos_x, span, color);
+             touched = true;
+         }
+         if (bits & 0b100000) != 0 {
+-            self.canvas.paint_span(self.pos_y + 5, self.pos_x, span, color);
++            self.canvas
++                .paint_span(self.pos_y + 5, self.pos_x, span, color);
+             touched = true;
+         }
+ 
+@@ -770,11 +820,13 @@ impl FrameDecoder {
+             let colorspace = params[1];
+             match colorspace {
+                 1 => {
+-                    self.palette.set_hls(self.color_index, params[2], params[3], params[4]);
++                    self.palette
++                        .set_hls(self.color_index, params[2], params[3], params[4]);
+                     self.current_color = self.palette.rgb_bytes(self.color_index);
+                 }
+                 2 => {
+-                    self.palette.set_rgb_percent(self.color_index, params[2], params[3], params[4]);
++                    self.palette
++                        .set_rgb_percent(self.color_index, params[2], params[3], params[4]);
+                     self.current_color = self.palette.rgb_bytes(self.color_index);
+                 }
+                 _ => {}
+@@ -832,7 +884,9 @@ impl FrameDecoder {
+             return Err(SixelError::InvalidData("malformed SIXEL data".to_string()));
+         }
+         if width.saturating_mul(height) > MAX_PIXELS {
+-            return Err(SixelError::InvalidData("image dimensions too large".to_string()));
++            return Err(SixelError::InvalidData(
++                "image dimensions too large".to_string(),
++            ));
+         }
+         Ok(())
+     }
+@@ -843,7 +897,8 @@ impl FrameDecoder {
+         let desired_width = width.max(self.target_width.max(1));
+         let desired_height = height.max(self.target_height.max(1));
+         self.guard_dimensions(desired_width, desired_height)?;
+-        self.canvas.ensure_visible(desired_width, desired_height, self.background)?;
++        self.canvas
++            .ensure_visible(desired_width, desired_height, self.background)?;
+         let (width, height) = (self.canvas.width, self.canvas.height);
+         Ok((self.canvas.take_pixels(), width, height))
+     }
+@@ -972,7 +1027,9 @@ impl Canvas {
+         let new_height = height.max(self.height).max(1);
+ 
+         if new_width.saturating_mul(new_height) > MAX_PIXELS {
+-            return Err(SixelError::InvalidData("image dimensions too large".to_string()));
++            return Err(SixelError::InvalidData(
++                "image dimensions too large".to_string(),
++            ));
+         }
+ 
+         if new_width > self.stride || new_height > self.capacity_height {
+@@ -1119,7 +1176,11 @@ fn hls_to_rgb(h: i32, l: i32, s: i32) -> [u8; 3] {
+     let lum = (l.clamp(0, 100) as f64) / 100.0;
+     let sat = (s.clamp(0, 100) as f64) / 100.0;
+ 
+-    let q = if lum < 0.5 { lum * (1.0 + sat) } else { lum + sat - lum * sat };
++    let q = if lum < 0.5 {
++        lum * (1.0 + sat)
++    } else {
++        lum + sat - lum * sat
++    };
+     let p = 2.0 * lum - q;
+ 
+     let r = hue_to_rgb(p, q, hue + 1.0 / 3.0);
+@@ -1247,3 +1308,44 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod metroterm_limit_tests {
++    use super::*;
++
++    #[test]
++    fn rejects_oversized_raster_and_repeat_before_allocation() {
++        let mut decoder = SixelDecoder::new();
++        assert!(decoder.decode(b"\x1bPq\"1;1;5000;5000~\x1b\\").is_err());
++        assert!(decoder.decode(b"\x1bPq!65535~\x1b\\").is_err());
++        assert!(decoder.decode(b"\x1bPq\"1;1;2049;2049~\x1b\\").is_err());
++    }
++
++    #[test]
++    fn rejects_cumulative_overpainting_even_across_chunks() {
++        let mut decoder = SixelDecoder::new();
++        let mut frame = decoder.begin_frame(DcsSettings::default()).unwrap();
++        let mut rejected = false;
++        for _ in 0..1400 {
++            if frame.feed(b"!4096~$").is_err() {
++                rejected = true;
++                break;
++            }
++        }
++        assert!(rejected);
++    }
++
++    #[test]
++    fn palette_is_shared_resettable_and_not_committed_on_failure() {
++        let mut decoder = SixelDecoder::new();
++        decoder.decode(b"\x1bPq#1;2;0;100;0#1~\x1b\\").unwrap();
++        let reused = decoder.decode(b"\x1bPq#1~\x1b\\").unwrap();
++        assert_eq!(&reused.pixels[..4], &[0, 255, 0, 255]);
++        assert!(decoder.decode(b"\x1bPq#1;2;100;0;0!65535~\x1b\\").is_err());
++        let retained = decoder.decode(b"\x1bPq#1~\x1b\\").unwrap();
++        assert_eq!(&retained.pixels[..4], &[0, 255, 0, 255]);
++        decoder.reset_palette();
++        let reset = decoder.decode(b"\x1bPq#1~\x1b\\").unwrap();
++        assert_ne!(&reset.pixels[..4], &[0, 255, 0, 255]);
++    }
++}
+diff --git a/src/encoder.rs b/src/encoder.rs
+index 7fc0367..9e60846 100644
+--- a/src/encoder.rs
++++ b/src/encoder.rs
+@@ -114,8 +114,20 @@ impl Default for EncodeOptions {
+ /// println!("{}", sixel);
+ /// ```
+ #[must_use = "this returns the encoded SIXEL string"]
+-pub fn sixel_encode(rgba: &[u8], width: usize, height: usize, opts: &EncodeOptions) -> Result<String> {
+-    sixel_encode_impl(rgba, width, height, opts, PixelAspectRatio::default(), BackgroundMode::default())
++pub fn sixel_encode(
++    rgba: &[u8],
++    width: usize,
++    height: usize,
++    opts: &EncodeOptions,
++) -> Result<String> {
++    sixel_encode_impl(
++        rgba,
++        width,
++        height,
++        opts,
++        PixelAspectRatio::default(),
++        BackgroundMode::default(),
++    )
+ }
+ 
+ pub(crate) fn sixel_encode_impl(
+@@ -130,12 +142,20 @@ pub(crate) fn sixel_encode_impl(
+     if width == 0 || height == 0 {
+         return Err(SixelError::InvalidDimensions { width, height });
+     }
+-    let expected = width.checked_mul(height).and_then(|v| v.checked_mul(4)).ok_or(SixelError::IntegerOverflow)?;
++    let expected = width
++        .checked_mul(height)
++        .and_then(|v| v.checked_mul(4))
++        .ok_or(SixelError::IntegerOverflow)?;
+     if rgba.len() != expected {
+-        return Err(SixelError::BufferSizeMismatch { expected, actual: rgba.len() });
++        return Err(SixelError::BufferSizeMismatch {
++            expected,
++            actual: rgba.len(),
++        });
+     }
+-    let image_width = u32::try_from(width).map_err(|_| SixelError::InvalidDimensions { width, height })?;
+-    let image_height = u32::try_from(height).map_err(|_| SixelError::InvalidDimensions { width, height })?;
++    let image_width =
++        u32::try_from(width).map_err(|_| SixelError::InvalidDimensions { width, height })?;
++    let image_height =
++        u32::try_from(height).map_err(|_| SixelError::InvalidDimensions { width, height })?;
+ 
+     // Single pass over the RGBA buffer building both the transparency mask
+     // (set bit = opaque) and the Srgb<u8> pixels used for quantization
+@@ -157,25 +177,43 @@ pub(crate) fn sixel_encode_impl(
+     let palette_size = PaletteSize::try_from(max_colors).unwrap_or(PaletteSize::MAX);
+ 
+     // Create image reference for quantette
+-    let image = ImageRef::new(image_width, image_height, &rgb_pixels).map_err(|e| SixelError::Quantization(e.to_string()))?;
++    let image = ImageRef::new(image_width, image_height, &rgb_pixels)
++        .map_err(|e| SixelError::Quantization(e.to_string()))?;
+ 
+     // Use configured quantization method with diffusion-based dithering
+     let diffusion = opts.diffusion.clamp(0.0, 1.0);
+-    let pipeline = Pipeline::new().palette_size(palette_size).quantize_method(opts.quantize_method.clone());
++    let pipeline = Pipeline::new()
++        .palette_size(palette_size)
++        .quantize_method(opts.quantize_method.clone());
+ 
+     if opaque_count != pixel_count {
+-        let (palette, indices) = quantize_transparent(&rgb_pixels, &opacity_mask, width, pipeline, diffusion)?;
+-        return encode_indexed_to_sixel(&palette, &indices, &opacity_mask, width, height, pixel_aspect_ratio, background_mode);
++        let (palette, indices) =
++            quantize_transparent(&rgb_pixels, &opacity_mask, width, pipeline, diffusion)?;
++        return encode_indexed_to_sixel(
++            &palette,
++            &indices,
++            &opacity_mask,
++            width,
++            height,
++            pixel_aspect_ratio,
++            background_mode,
++        );
+     }
+ 
+     // Apply dithering based on diffusion setting
+     let indexed_image = if diffusion <= 0.0 {
+         // No dithering - sharp edges, may show banding
+-        pipeline.ditherer(None).input_image(image).output_srgb8_indexed_image()
++        pipeline
++            .ditherer(None)
++            .input_image(image)
++            .output_srgb8_indexed_image()
+     } else {
+         // Use Floyd-Steinberg dithering with specified diffusion strength
+         let ditherer = FloydSteinberg::with_error_diffusion(diffusion).unwrap_or_default();
+-        pipeline.ditherer(ditherer).input_image(image).output_srgb8_indexed_image()
++        pipeline
++            .ditherer(ditherer)
++            .input_image(image)
++            .output_srgb8_indexed_image()
+     };
+ 
+     // Extract palette and indices
+@@ -192,12 +230,26 @@ pub(crate) fn sixel_encode_impl(
+     let indices: Vec<u8> = indexed_image.indices().to_vec();
+ 
+     // Encode to SIXEL with transparency support
+-    encode_indexed_to_sixel(&palette, &indices, &opacity_mask, width, height, pixel_aspect_ratio, background_mode)
++    encode_indexed_to_sixel(
++        &palette,
++        &indices,
++        &opacity_mask,
++        width,
++        height,
++        pixel_aspect_ratio,
++        background_mode,
++    )
+ }
+ 
+ /// Quantette has no alpha-mask support. Train its palette only on visible pixels,
+ /// then map the original layout without diffusing error through transparent pixels.
+-fn quantize_transparent(pixels: &[Srgb<u8>], opacity_mask: &BitMask, width: usize, pipeline: Pipeline, diffusion: f32) -> Result<(Vec<Rgb>, Vec<u8>)> {
++fn quantize_transparent(
++    pixels: &[Srgb<u8>],
++    opacity_mask: &BitMask,
++    width: usize,
++    pipeline: Pipeline,
++    diffusion: f32,
++) -> Result<(Vec<Rgb>, Vec<u8>)> {
+     let opaque_pixels: Vec<_> = pixels
+         .iter()
+         .enumerate()
+@@ -229,7 +281,13 @@ fn quantize_transparent(pixels: &[Srgb<u8>], opacity_mask: &BitMask, width: usiz
+ 
+ /// Serpentine Floyd–Steinberg in Oklab, with transparent pixels acting as sinks
+ /// for incoming error. The palette and nearest-neighbor search come from quantette.
+-fn map_visible_pixels(colors: &[Oklab], opacity_mask: &BitMask, width: usize, color_map: &NearestNeighborColorMap<Oklab, f32, 3>, diffusion: f32) -> Vec<u8> {
++fn map_visible_pixels(
++    colors: &[Oklab],
++    opacity_mask: &BitMask,
++    width: usize,
++    color_map: &NearestNeighborColorMap<Oklab, f32, 3>,
++    diffusion: f32,
++) -> Vec<u8> {
+     let mut indices = vec![0; colors.len()];
+     if diffusion <= 0.0 {
+         for (i, color) in colors.iter().enumerate() {
+@@ -241,24 +299,42 @@ fn map_visible_pixels(colors: &[Oklab], opacity_mask: &BitMask, width: usize, co
+     }
+ 
+     // Match the opaque pipeline's fallback for non-finite diffusion values.
+-    let diffusion = FloydSteinberg::with_error_diffusion(diffusion).unwrap_or_default().error_diffusion();
++    let diffusion = FloydSteinberg::with_error_diffusion(diffusion)
++        .unwrap_or_default()
++        .error_diffusion();
+     let mut current = vec![[0.0; 3]; width + 2];
+     let mut next = vec![[0.0; 3]; width + 2];
+     for (y, row) in colors.chunks_exact(width).enumerate() {
+         let left_to_right = y % 2 == 0;
+         for step in 0..width {
+-            let x = if left_to_right { step } else { width - 1 - step };
++            let x = if left_to_right {
++                step
++            } else {
++                width - 1 - step
++            };
+             let i = y * width + x;
+             if !opacity_mask.get(i) {
+                 continue;
+             }
+             let color = row[x];
+-            let adjusted = Oklab::new(color.l + current[x + 1][0], color.a + current[x + 1][1], color.b + current[x + 1][2]);
++            let adjusted = Oklab::new(
++                color.l + current[x + 1][0],
++                color.a + current[x + 1][1],
++                color.b + current[x + 1][2],
++            );
+             let index = color_map.palette_index(&adjusted);
+             indices[i] = index;
+             let nearest = color_map.palette()[index];
+-            let error = [adjusted.l - nearest.l, adjusted.a - nearest.a, adjusted.b - nearest.b];
+-            let (forward, backward) = if left_to_right { (x + 2, x) } else { (x, x + 2) };
++            let error = [
++                adjusted.l - nearest.l,
++                adjusted.a - nearest.a,
++                adjusted.b - nearest.b,
++            ];
++            let (forward, backward) = if left_to_right {
++                (x + 2, x)
++            } else {
++                (x, x + 2)
++            };
+             for (channel, error) in error.into_iter().enumerate() {
+                 let error = error * diffusion / 16.0;
+                 current[forward][channel] += error * 7.0;
+@@ -338,7 +414,9 @@ fn encode_indexed_to_sixel(
+     // Scratch buffer holding the 6-bit sixel value for every (color, column)
+     // pair in the current band. Reused across bands; only the rows of colors
+     // actually used in a band are cleared, so this stays cheap.
+-    let scratch_len = palette_len.checked_mul(width).ok_or(SixelError::IntegerOverflow)?;
++    let scratch_len = palette_len
++        .checked_mul(width)
++        .ok_or(SixelError::IntegerOverflow)?;
+     let mut sixels = vec![0u8; scratch_len];
+     let mut colors_used = vec![false; palette_len];
+ 
+@@ -387,7 +465,8 @@ fn encode_indexed_to_sixel(
+ 
+                 // Run-length encode consecutive identical sixel values
+                 let mut run_len = 1usize;
+-                while run_len < SIXEL_REPEAT_MAX && x + run_len < width && row[x + run_len] == bits {
++                while run_len < SIXEL_REPEAT_MAX && x + run_len < width && row[x + run_len] == bits
++                {
+                     run_len += 1;
+                 }
+ 
+@@ -446,10 +525,17 @@ mod tests {
+ 
+     #[test]
+     fn transparent_pixels_stop_error_diffusion() {
+-        let palette = quantette::PaletteBuf::new(vec![Oklab::new(0.0, 0.0, 0.0), Oklab::new(1.0, 0.0, 0.0)]).unwrap();
++        let palette =
++            quantette::PaletteBuf::new(vec![Oklab::new(0.0, 0.0, 0.0), Oklab::new(1.0, 0.0, 0.0)])
++                .unwrap();
+         let color_map = NearestNeighborColorMap::new(palette);
+         // Horizontal, vertical and reverse-scan barriers, including an empty row.
+-        for (width, len, visible) in [(3, 3, [0, 2]), (1, 3, [0, 2]), (3, 6, [3, 5]), (3, 9, [1, 7])] {
++        for (width, len, visible) in [
++            (3, 3, [0, 2]),
++            (1, 3, [0, 2]),
++            (3, 6, [3, 5]),
++            (3, 9, [1, 7]),
++        ] {
+             let colors = vec![Oklab::new(0.49, 0.0, 0.0); len];
+             let mut mask = BitMask::zeros(len);
+             for i in visible {
+@@ -464,14 +550,22 @@ mod tests {
+ 
+     #[test]
+     fn masked_dithering_changes_visible_gradients() {
+-        let palette = quantette::PaletteBuf::new(vec![Oklab::new(0.0, 0.0, 0.0), Oklab::new(1.0, 0.0, 0.0)]).unwrap();
++        let palette =
++            quantette::PaletteBuf::new(vec![Oklab::new(0.0, 0.0, 0.0), Oklab::new(1.0, 0.0, 0.0)])
++                .unwrap();
+         let color_map = NearestNeighborColorMap::new(palette);
+         let colors = vec![Oklab::new(0.49, 0.0, 0.0); 3];
+         let mut mask = BitMask::zeros(3);
+         mask.set(0);
+         mask.set(1);
+-        assert_eq!(map_visible_pixels(&colors, &mask, 3, &color_map, 0.0), [0, 0, 0]);
+-        assert_eq!(map_visible_pixels(&colors, &mask, 3, &color_map, 1.0), [0, 1, 0]);
++        assert_eq!(
++            map_visible_pixels(&colors, &mask, 3, &color_map, 0.0),
++            [0, 0, 0]
++        );
++        assert_eq!(
++            map_visible_pixels(&colors, &mask, 3, &color_map, 1.0),
++            [0, 1, 0]
++        );
+     }
+ 
+     #[test]
+diff --git a/src/lib.rs b/src/lib.rs
+index ca66498..4e16489 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -41,7 +41,8 @@ pub mod sixel_image;
+ #[allow(deprecated)]
+ pub use decoder::{sixel_decode, sixel_decode_from_dcs};
+ pub use decoder::{
+-    DcsSettings, SixelDcsFeedResult, SixelDcsFeedStatus, SixelDcsStreamDecoder, SixelDecoder, SixelFeedResult, SixelFeedStatus, SixelStreamDecoder,
++    DcsSettings, SixelDcsFeedResult, SixelDcsFeedStatus, SixelDcsStreamDecoder, SixelDecoder,
++    SixelFeedResult, SixelFeedStatus, SixelStreamDecoder,
+ };
+ #[allow(deprecated)]
+ pub use encoder::{sixel_encode, sixel_encode_default};
+@@ -102,7 +103,10 @@ pub(crate) fn validate_encode_dimensions(width: usize, height: usize) -> Result<
+         .div_ceil(SIXEL_CELL_HEIGHT)
+         .checked_mul(SIXEL_CELL_HEIGHT)
+         .ok_or(SixelError::IntegerOverflow)?;
+-    if width > SIXEL_WIDTH_LIMIT || band_height > SIXEL_HEIGHT_LIMIT || width.saturating_mul(band_height) > SIXEL_MAX_PIXELS {
++    if width > SIXEL_WIDTH_LIMIT
++        || band_height > SIXEL_HEIGHT_LIMIT
++        || width.saturating_mul(band_height) > SIXEL_MAX_PIXELS
++    {
+         return Err(SixelError::InvalidDimensions { width, height });
+     }
+     Ok(())
+@@ -121,6 +125,9 @@ mod dimension_tests {
+         // Raster area fits, but padding to a complete band must also fit.
+         assert!(validate_encode_dimensions(8192, 8184).is_ok());
+         assert!(validate_encode_dimensions(8192, 8192).is_err());
+-        assert!(matches!(validate_encode_dimensions(usize::MAX, 2), Err(SixelError::IntegerOverflow)));
++        assert!(matches!(
++            validate_encode_dimensions(usize::MAX, 2),
++            Err(SixelError::IntegerOverflow)
++        ));
+     }
+ }
+diff --git a/src/sixel_image.rs b/src/sixel_image.rs
+index a592a9a..2bc82be 100644
+--- a/src/sixel_image.rs
++++ b/src/sixel_image.rs
+@@ -182,11 +182,13 @@ impl SixelImage {
+             (self.width, self.height)
+         } else if self.aspect_ratio.pan() > self.aspect_ratio.pad() {
+             // Wider pixels: stretch horizontally
+-            let new_width = (self.width * self.aspect_ratio.pan() as usize) / self.aspect_ratio.pad() as usize;
++            let new_width =
++                (self.width * self.aspect_ratio.pan() as usize) / self.aspect_ratio.pad() as usize;
+             (new_width, self.height)
+         } else {
+             // Taller pixels: stretch vertically
+-            let new_height = (self.height * self.aspect_ratio.pad() as usize) / self.aspect_ratio.pan() as usize;
++            let new_height =
++                (self.height * self.aspect_ratio.pad() as usize) / self.aspect_ratio.pan() as usize;
+             (self.width, new_height)
+         }
+     }
+@@ -226,7 +228,10 @@ impl SixelImage {
+             return Err(SixelError::InvalidDimensions { width, height });
+         }
+ 
+-        let expected = width.checked_mul(height).and_then(|v| v.checked_mul(4)).ok_or(SixelError::IntegerOverflow)?;
++        let expected = width
++            .checked_mul(height)
++            .and_then(|v| v.checked_mul(4))
++            .ok_or(SixelError::IntegerOverflow)?;
+ 
+         if pixels.len() != expected {
+             return Err(SixelError::BufferSizeMismatch {
+@@ -305,7 +310,14 @@ impl SixelImage {
+     /// ```
+     #[must_use = "this returns the encoded SIXEL string"]
+     pub fn encode_with(&self, opts: &crate::encoder::EncodeOptions) -> Result<String> {
+-        crate::encoder::sixel_encode_impl(&self.pixels, self.width, self.height, opts, self.aspect_ratio, self.background_mode)
++        crate::encoder::sixel_encode_impl(
++            &self.pixels,
++            self.width,
++            self.height,
++            opts,
++            self.aspect_ratio,
++            self.background_mode,
++        )
+     }
+ 
+     /// Returns the image dimensions as a tuple (width, height).

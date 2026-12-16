@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=MetroTerm (GPUI)
+Name[zh_CN]=MetroTerm (GPUI)
+GenericName=Terminal Workbench (GPUI + alacritty_terminal)
+GenericName[zh_CN]=终端工作台 (GPUI + alacritty_terminal)
+Comment=High-performance terminal workbench powered by Rust, GPUI, and alacritty_terminal
+Comment[zh_CN]=基于 Rust、GPUI 与 alacritty_terminal 构建的现代锐角 Metro 终端工作台
+Exec=/usr/bin/metroterm-gpui
+TryExec=/usr/bin/metroterm-gpui
+Icon=metroterm-gpui
+Terminal=false
+Categories=System;TerminalEmulator;Utility;
+Keywords=terminal;ssh;sftp;serial;pty;gpui;alacritty;metroterm;
+StartupNotify=true
+StartupWMClass=metroterm-gpui

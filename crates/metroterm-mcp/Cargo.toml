@@ -1,0 +1,19 @@
+[package]
+name = "metroterm-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+[lints]
+workspace = true
+[dependencies]
+futures-util = "0.3"
+getrandom = "0.3"
+http = "1"
+serde.workspace = true
+axum = "0.8"
+serde_json.workspace = true
+regex.workspace = true
+subtle = "2.6"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
+tokio-stream = "0.1"

@@ -128,6 +128,7 @@ impl Workbench {
                                     cursor_offset: point(px(0.0), px(0.0)),
                                 };
                                 let drop_id = tab.id.clone();
+                                let row_id_ctx = tab.id.clone();
                                 let highlight_id = drop_id.clone();
                                 let drag_workspace = self.current_window;
                                 let drag_line = to_hsla(ui.control_focus);
@@ -166,6 +167,33 @@ impl Workbench {
                                         .cursor_pointer()
                                         .flex()
                                         .flex_col()
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(
+                                                move |this, ev: &MouseDownEvent, window, cx| {
+                                                    cx.stop_propagation();
+                                                    dismiss_metro_tooltips(cx);
+                                                    this.close_popovers();
+                                                    let row_id = row_id_ctx.clone();
+                                                    this.terminal_context_target = Some(row_id.clone());
+                                                    this.session_list_context_target = Some(row_id);
+                                                    this.session_list_context_pos = (
+                                                        ev.position.x / px(1.0),
+                                                        ev.position.y / px(1.0),
+                                                    );
+                                                    this.active_popover =
+                                                        Some(FloatingPopover::SessionListContext);
+                                                    this.bump_menu_anim();
+                                                    this.show_workbench_popup(
+                                                        FloatingPopover::SessionListContext,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                    this.active_input = ActiveTextInput::None;
+                                                    cx.notify();
+                                                },
+                                            ),
+                                        )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.activate_terminal_tab(idx);
                                             this.active_input = ActiveTextInput::None;

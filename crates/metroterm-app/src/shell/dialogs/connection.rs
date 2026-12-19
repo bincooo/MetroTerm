@@ -208,6 +208,52 @@ impl MetroDialogWindow {
         )
     }
 
+    /// Editable TERM value with an embedded dropdown: typing picks a custom
+    /// terminal type, the trailing chevron lists common ones. Empty uses the
+    /// built-in `xterm-256color` default.
+    fn term_field(
+        &self,
+        ui: &UiTokens,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let wb = self.workbench.read(cx);
+        let open = self.session_popup == Some(SessionPopup::Term);
+        let value = wb.draft_session_term.clone();
+        self.session_text_field_with_placeholder(
+            "ns-term",
+            ActiveTextInput::NewSessionTerm,
+            value,
+            tr("Default (xterm-256color)"),
+            ui,
+            cx,
+        )
+        .child(
+            create_input_icon_slot()
+                .id("ns-term-select")
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.session_popup == Some(SessionPopup::Term) {
+                        this.session_popup = None;
+                    } else {
+                        this.session_popup = Some(SessionPopup::Term);
+                        this.show_select_popup(DialogSelectPopup::Term, window, cx);
+                    }
+                    cx.notify();
+                    cx.stop_propagation();
+                }))
+                .child(create_icon(
+                    if open {
+                        IconName::ChevronUp
+                    } else {
+                        IconName::ChevronDown
+                    },
+                    14.0,
+                    to_hsla(ui.muted),
+                )),
+        )
+    }
+
     /// A dropdown-style field: the selected value plus a short right-aligned
     /// detail. The caller opens the native select popup from the click handler.
     #[allow(clippy::too_many_arguments)]
@@ -423,24 +469,13 @@ impl MetroDialogWindow {
                 .min_w_0()
             })
             .child(
-                create_input_icon_slot()
-                    .id(eye_id)
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
+                create_password_eye_slot(eye_id, show, ui).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.ssh_password_visible = !this.ssh_password_visible;
                         cx.notify();
                         cx.stop_propagation();
-                    }))
-                    .child(create_icon(
-                        if show {
-                            IconName::Eye
-                        } else {
-                            IconName::EyeOff
-                        },
-                        14.0,
-                        to_hsla(if show { ui.ink } else { ui.muted }),
-                    )),
+                    },
+                )),
             )
     }
 
@@ -932,6 +967,134 @@ impl MetroDialogWindow {
         }
     }
 
+    /// Proxy host/port/credentials form shared by the SSH and Telnet/RawTcp
+    /// "via proxy" variants of the new-session dialog.
+    fn render_proxy_credentials_fields(
+        &self,
+        ui: &UiTokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let wb = self.workbench.read(cx);
+        let proxy_host = wb.draft_proxy_host.clone();
+        let proxy_username = wb.draft_proxy_username.clone();
+        let proxy_port = wb.draft_proxy_port;
+        let proxy_remember = wb.draft_session_proxy_remember;
+        let proxy_testing = self.proxy_testing;
+        let proxy_test_message = self.proxy_test_message.clone();
+        let invalid_proxy = wb.status_message == "Proxy host cannot be empty";
+        let active = wb.active_input;
+        create_form_section()
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.0))
+                    .items_start()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(create_form_label(tr("Proxy host"), ui))
+                            .child(self.session_text_field(
+                                "ns-proxy-host",
+                                ActiveTextInput::NewSessionProxyHost,
+                                proxy_host.clone(),
+                                ui,
+                                cx,
+                            ))
+                            .when(invalid_proxy, |el| {
+                                el.child(create_form_hint(tr("Proxy host cannot be empty"), ui))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .w(px(120.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(create_form_label(tr("Proxy port"), ui))
+                            .child(self.render_dialog_number_input(
+                                "ns-proxy-port",
+                                120.0,
+                                METRO_COMPACT_FORM_HEIGHT,
+                                proxy_port.to_string(),
+                                None,
+                                proxy_port <= 1,
+                                proxy_port == u16::MAX,
+                                active == ActiveTextInput::NumberField("ns-proxy-port"),
+                                ui,
+                                |wb, delta, wcx| {
+                                    wb.draft_proxy_port = (i32::from(wb.draft_proxy_port) + delta)
+                                        .clamp(1, 65535)
+                                        as u16;
+                                    wcx.notify();
+                                },
+                                cx,
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.0))
+                    .items_start()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(create_form_label(tr("Proxy username (optional)"), ui))
+                            .child(self.session_text_field(
+                                "ns-proxy-user",
+                                ActiveTextInput::NewSessionProxyUser,
+                                proxy_username.clone(),
+                                ui,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(create_form_label(tr("Proxy password (optional)"), ui))
+                            .child(self.proxy_test_password_field(ui, cx)),
+                    ),
+            )
+            .child(
+                create_checkbox(
+                    "ns-remember-proxy-password",
+                    proxy_remember,
+                    tr("Remember password (stored securely)"),
+                    ui,
+                )
+                .on_click(cx.listener(|this, _, _, dcx| {
+                    this.workbench.update(dcx, |wb, wcx| {
+                        wb.draft_session_proxy_remember = !wb.draft_session_proxy_remember;
+                        wcx.notify();
+                    });
+                })),
+            )
+            .child(
+                create_dialog_secondary_button("ns-proxy-test", ui)
+                    .on_click(cx.listener(|this, _, _, cx| this.test_proxy(cx)))
+                    .child(tr(if proxy_testing {
+                        "Testing..."
+                    } else {
+                        "Test proxy"
+                    })),
+            )
+            .when(!proxy_test_message.is_empty(), |el| {
+                el.child(create_form_hint(proxy_test_message.clone(), ui))
+            })
+    }
+
     pub(in crate::shell) fn render_new_session_body(
         &self,
         cx: &mut Context<Self>,
@@ -962,13 +1125,8 @@ impl MetroDialogWindow {
         let draft_sftp_enabled = wb.draft_sftp_enabled;
         let draft_ssh_auth = wb.draft_ssh_auth;
         let proxy_kind = wb.draft_proxy_kind;
-        let proxy_host = wb.draft_proxy_host.clone();
-        let proxy_username = wb.draft_proxy_username.clone();
-        let proxy_port = wb.draft_proxy_port;
-        let proxy_remember = wb.draft_session_proxy_remember;
         let proxy_testing = self.proxy_testing;
         let proxy_test_message = self.proxy_test_message.clone();
-        let invalid_proxy = wb.status_message == "Proxy host cannot be empty";
         let validation_error = if wb.status_message.starts_with("Invalid session:")
             || wb.status_message.starts_with("Invalid SSH jump route:")
         {
@@ -983,6 +1141,7 @@ impl MetroDialogWindow {
         let active = wb.active_input;
         let draft_folder = wb.draft_parent_folder.clone();
         let shell_probe = self.session_shell_bounds.clone();
+        let term_probe = self.session_term_bounds.clone();
         let folder_probe = self.session_folder_bounds.clone();
         let popup = self.session_popup;
         div().relative().flex_1().min_h_0().flex().flex_col()
@@ -1049,6 +1208,12 @@ impl MetroDialogWindow {
                                         |wb, delta, wcx| { wb.draft_session_port = (i32::from(wb.draft_session_port)+delta).clamp(1, i32::from(u16::MAX)) as u16; wcx.notify(); }, cx))))
                         )
                         .when(tk == TransportKind::Local, |el| el.child(create_form_hint(tr("Leave blank to use the default shell; enter a path or choose an installed shell."), &ui))))
+                    .when(matches!(tk, TransportKind::Local | TransportKind::Ssh | TransportKind::Telnet), |el| el.child(create_form_section()
+                        .child(create_form_label(tr("TERM"), &ui))
+                        .child(div().relative().flex().items_center()
+                            .child(canvas(move |bounds, _, _| term_probe.set(Some(bounds)), |_, (), _, _| {}).absolute().top_0().left_0().size_full())
+                            .child(self.term_field(&ui, cx).flex_1()))
+                        .child(create_form_hint(tr("Terminal type passed as TERM; leave blank for xterm-256color. Type a value or choose one."), &ui))))
                     .when(tk == TransportKind::Serial, |el| el.child(create_form_section()
                         .child(create_dialog_secondary_button("ns-scan-serial", &ui)
                             .on_click(cx.listener(|this, _, _, cx| this.scan_serial_devices(cx)))
@@ -1140,37 +1305,7 @@ impl MetroDialogWindow {
                     .when(tk == TransportKind::Ssh && proxy_kind == ProxyKind::JumpHost, |el| el
                         .child(self.render_jump_hosts_section(&ui, cx)))
                     .when(tk == TransportKind::Ssh && matches!(proxy_kind, ProxyKind::Socks5 | ProxyKind::HttpConnect), |el| el
-                        .child(create_form_section()
-                            .child(div().flex().gap(px(10.0)).items_start()
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy host"), &ui))
-                                    .child(self.session_text_field("ns-proxy-host", ActiveTextInput::NewSessionProxyHost, proxy_host.clone(), &ui, cx))
-                                    .when(invalid_proxy, |el| el.child(create_form_hint(tr("Proxy host cannot be empty"), &ui))))
-                                .child(div().w(px(120.0)).flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy port"), &ui))
-                                    .child(self.render_dialog_number_input("ns-proxy-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
-                                        proxy_port.to_string(), None, proxy_port <= 1, proxy_port == u16::MAX,
-                                        active == ActiveTextInput::NumberField("ns-proxy-port"), &ui,
-                                        |wb, delta, wcx| { wb.draft_proxy_port = (i32::from(wb.draft_proxy_port)+delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
-                            .child(div().flex().gap(px(10.0)).items_start()
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy username (optional)"), &ui))
-                                    .child(self.session_text_field("ns-proxy-user", ActiveTextInput::NewSessionProxyUser, proxy_username.clone(), &ui, cx)))
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy password (optional)"), &ui))
-                                    .child(self.proxy_test_password_field(&ui, cx)))
-                            )
-                            .child(create_checkbox("ns-remember-proxy-password", proxy_remember, tr("Remember password (stored securely)"), &ui)
-                                .on_click(cx.listener(|this, _, _, dcx| {
-                                    this.workbench.update(dcx, |wb, wcx| {
-                                        wb.draft_session_proxy_remember = !wb.draft_session_proxy_remember;
-                                        wcx.notify();
-                                    });
-                                })))
-                            .child(create_dialog_secondary_button("ns-proxy-test", &ui)
-                                .on_click(cx.listener(|this, _, _, cx| this.test_proxy(cx)))
-                                .child(tr(if proxy_testing { "Testing..." } else { "Test proxy" })))
-                            .when(!proxy_test_message.is_empty(), |el| el.child(create_form_hint(proxy_test_message.clone(), &ui)))))
+                        .child(self.render_proxy_credentials_fields(&ui, cx)))
                     .when(tk == TransportKind::Ssh && proxy_kind == ProxyKind::Global, |el| el
                         .child(create_form_section()
                             .child(create_dialog_secondary_button("ns-proxy-test", &ui)
@@ -1189,37 +1324,7 @@ impl MetroDialogWindow {
                             }))).child(label))))
                         .child(create_form_hint(tr(if proxy_kind == ProxyKind::Global { "Global proxy credentials are read from the system credential store. Credentials are plaintext to the proxy; destination DNS is resolved there." } else { "Proxy password is requested per connection and is not saved. Credentials are plaintext to the proxy; destination DNS is resolved there." }), &ui))))
                     .when(matches!(tk, TransportKind::Telnet | TransportKind::RawTcp) && matches!(proxy_kind, ProxyKind::Socks5 | ProxyKind::HttpConnect), |el| el
-                        .child(create_form_section()
-                            .child(div().flex().gap(px(10.0)).items_start()
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy host"), &ui))
-                                    .child(self.session_text_field("ns-proxy-host", ActiveTextInput::NewSessionProxyHost, proxy_host.clone(), &ui, cx))
-                                    .when(invalid_proxy, |el| el.child(create_form_hint(tr("Proxy host cannot be empty"), &ui))))
-                                .child(div().w(px(120.0)).flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy port"), &ui))
-                                    .child(self.render_dialog_number_input("ns-proxy-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
-                                        proxy_port.to_string(), None, proxy_port <= 1, proxy_port == u16::MAX,
-                                        active == ActiveTextInput::NumberField("ns-proxy-port"), &ui,
-                                        |wb, delta, wcx| { wb.draft_proxy_port = (i32::from(wb.draft_proxy_port)+delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
-                            .child(div().flex().gap(px(10.0)).items_start()
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy username (optional)"), &ui))
-                                    .child(self.session_text_field("ns-proxy-user", ActiveTextInput::NewSessionProxyUser, proxy_username.clone(), &ui, cx)))
-                                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
-                                    .child(create_form_label(tr("Proxy password (optional)"), &ui))
-                                    .child(self.proxy_test_password_field(&ui, cx)))
-                            )
-                            .child(create_checkbox("ns-remember-proxy-password", proxy_remember, tr("Remember password (stored securely)"), &ui)
-                                .on_click(cx.listener(|this, _, _, dcx| {
-                                    this.workbench.update(dcx, |wb, wcx| {
-                                        wb.draft_session_proxy_remember = !wb.draft_session_proxy_remember;
-                                        wcx.notify();
-                                    });
-                                })))
-                            .child(create_dialog_secondary_button("ns-proxy-test", &ui)
-                                .on_click(cx.listener(|this, _, _, cx| this.test_proxy(cx)))
-                                .child(tr(if proxy_testing { "Testing..." } else { "Test proxy" })))
-                            .when(!proxy_test_message.is_empty(), |el| el.child(create_form_hint(proxy_test_message.clone(), &ui)))))
+                        .child(self.render_proxy_credentials_fields(&ui, cx)))
                     .when(matches!(tk, TransportKind::Telnet | TransportKind::RawTcp) && proxy_kind == ProxyKind::Global, |el| el
                         .child(create_form_section()
                             .child(create_dialog_secondary_button("ns-proxy-test", &ui)
@@ -1583,6 +1688,7 @@ impl Workbench {
         self.global_proxy_saving = false;
         self.draft_session_name = tr("New session").to_owned();
         self.draft_session_host.clear();
+        self.draft_session_term.clear();
         self.draft_session_user = std::env::var("USER").unwrap_or_default();
         self.draft_ssh_jumps.clear();
         self.draft_jump_passwords.clear();
@@ -1773,6 +1879,11 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if self.draft_session_term.chars().any(char::is_control) {
+            self.status_message = "Invalid session: TERM contains control characters".into();
+            cx.notify();
+            return;
+        }
         if (self.draft_transport == TransportKind::Ssh || self.editing_defaults)
             && self.draft_identity_file.chars().any(char::is_control)
         {
@@ -1840,6 +1951,10 @@ impl Workbench {
                 Some(self.draft_session_host.trim().to_owned())
             } else {
                 None
+            },
+            term: {
+                let term = self.draft_session_term.trim();
+                (!term.is_empty()).then(|| term.to_owned())
             },
             initial_cwd: previous
                 .as_ref()

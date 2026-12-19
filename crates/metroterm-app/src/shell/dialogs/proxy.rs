@@ -286,24 +286,13 @@ impl MetroDialogWindow {
                 .min_w_0()
             })
             .child(
-                create_input_icon_slot()
-                    .id("ns-proxy-password-eye")
-                    .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
+                create_password_eye_slot("ns-proxy-password-eye", show, ui).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.proxy_password_visible = !this.proxy_password_visible;
                         cx.notify();
                         cx.stop_propagation();
-                    }))
-                    .child(create_icon(
-                        if show {
-                            IconName::Eye
-                        } else {
-                            IconName::EyeOff
-                        },
-                        14.0,
-                        to_hsla(if show { ui.ink } else { ui.muted }),
-                    )),
+                    },
+                )),
             )
     }
 

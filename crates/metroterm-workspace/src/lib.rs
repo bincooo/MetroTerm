@@ -130,7 +130,7 @@ pub enum DockZone {
 }
 
 /// Unified dockable panel content view matching `MetroTerm/src/lib/workspace/layout.ts` (`PanelView`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 pub enum DockPanelView {
     Explorer,
     Filer,
@@ -139,6 +139,59 @@ pub enum DockPanelView {
     Monitor,
     Snippets,
     Tunnels,
+    /// Extension panel registered through the app's panel plugin registry.
+    /// Serializes as `{"Custom": "<id>"}`; builtin variants keep their
+    /// historical plain-string wire format.
+    Custom(&'static str),
+}
+
+/// Leaked once per config load; ids are bounded by the settings file.
+fn leak_static_id(id: &str) -> &'static str {
+    &*Box::leak(id.to_owned().into_boxed_str())
+}
+
+impl<'de> Deserialize<'de> for DockPanelView {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = DockPanelView;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a dock panel id or a {\"Custom\": id} object")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(match v {
+                    "Explorer" => DockPanelView::Explorer,
+                    "Filer" => DockPanelView::Filer,
+                    "Sender" => DockPanelView::Sender,
+                    "Sessions" => DockPanelView::Sessions,
+                    "Monitor" => DockPanelView::Monitor,
+                    "Snippets" => DockPanelView::Snippets,
+                    "Tunnels" => DockPanelView::Tunnels,
+                    other => DockPanelView::Custom(leak_static_id(other)),
+                })
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let key: String = map
+                    .next_key()?
+                    .ok_or_else(|| serde::de::Error::invalid_length(0, &self))?;
+                let value: String = map.next_value()?;
+                if key == "Custom" {
+                    Ok(DockPanelView::Custom(leak_static_id(&value)))
+                } else {
+                    Err(serde::de::Error::unknown_field(&key, &["Custom"]))
+                }
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 impl DockPanelView {
@@ -161,6 +214,7 @@ impl DockPanelView {
             Self::Monitor => "监视器",
             Self::Snippets => "片段",
             Self::Tunnels => "隧道",
+            Self::Custom(id) => id,
         }
     }
 
@@ -174,6 +228,9 @@ impl DockPanelView {
             Self::Monitor => ColorRgba::rgb(0xe08358),
             Self::Snippets => ColorRgba::rgb(0xc9b458),
             Self::Tunnels => ColorRgba::rgb(0x56adbc),
+            // Neutral fallback; the app resolves extension panels through the
+            // plugin registry for their real accent color.
+            Self::Custom(_) => ColorRgba::rgb(0x8a9bb2),
         }
     }
 }
@@ -543,14 +600,6 @@ pub enum TunnelKind {
 }
 
 impl TunnelKind {
-    #[must_use]
-    pub const fn badge(self) -> &'static str {
-        match self {
-            Self::LocalForward => "L",
-            Self::RemoteForward => "R",
-            Self::DynamicSocks5 => "D",
-        }
-    }
 }
 
 const fn default_keyword_highlight() -> bool {
@@ -1299,5 +1348,69 @@ mod tests {
 
         // Closing the only right pane hides the right zone.
         assert!(docks.close_pane(DockZone::Right, 0));
+    }
+}
+
+#[cfg(test)]
+mod plugin_compat {
+    use super::*;
+
+    /// Registry labels (`tr(key)`) must equal the legacy tab labels
+    /// (`tr_legacy(label_zh())`) for every builtin panel, so the app's
+    /// plugin registry can own panel naming without changing any rendered
+    /// string.
+    #[test]
+    fn builtin_panel_labels_agree_across_legacy_and_catalog_keys() {
+        for (view, key) in [
+            (DockPanelView::Explorer, "Explorer"),
+            (DockPanelView::Filer, "Files"),
+            (DockPanelView::Sender, "Sender"),
+            (DockPanelView::Sessions, "Session"),
+            (DockPanelView::Monitor, "Monitor"),
+            (DockPanelView::Snippets, "Snippets"),
+            (DockPanelView::Tunnels, "Tunnels"),
+        ] {
+            assert_eq!(
+                metroterm_i18n::tr_legacy(view.label_zh()),
+                metroterm_i18n::tr(key),
+                "{view:?}"
+            );
+        }
+    }
+
+    /// Builtin wire format stays plain strings and extension panels
+    /// round-trip through `{"Custom": id}`.
+    #[test]
+    fn dock_panel_view_wire_format_stays_compatible() {
+        assert_eq!(
+            serde_json::to_string(&DockPanelView::Explorer).unwrap(),
+            "\"Explorer\""
+        );
+        assert_eq!(
+            serde_json::to_string(&DockPanelView::Tunnels).unwrap(),
+            "\"Tunnels\""
+        );
+        let v: DockPanelView = serde_json::from_str("\"Filer\"").unwrap();
+        assert_eq!(v, DockPanelView::Filer);
+        let v: DockPanelView = serde_json::from_str("\"clock\"").unwrap();
+        assert_eq!(v, DockPanelView::Custom("clock"));
+        let s = serde_json::to_string(&DockPanelView::Custom("system-info")).unwrap();
+        assert_eq!(s, "{\"Custom\":\"system-info\"}");
+        let v: DockPanelView = serde_json::from_str(&s).unwrap();
+        assert_eq!(v, DockPanelView::Custom("system-info"));
+    }
+
+    /// Workspaces saved before the plugin seam keep loading unchanged.
+    #[test]
+    fn dock_pane_state_loads_pre_plugin_workspaces() {
+        let state: DockPaneState = serde_json::from_str(
+            r#"{"open_tabs":["Explorer","Filer"],"active_tab":"Filer","weight":0.5}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            state.open_tabs,
+            vec![DockPanelView::Explorer, DockPanelView::Filer]
+        );
+        assert_eq!(state.active_tab, Some(DockPanelView::Filer));
     }
 }

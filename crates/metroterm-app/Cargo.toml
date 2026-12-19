@@ -13,6 +13,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+image = "0.25.10"
 anyhow.workspace = true
 async-channel.workspace = true
 gpui.workspace = true

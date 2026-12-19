@@ -1663,6 +1663,140 @@ pub(in crate::shell) fn terminal_tab_context_rows(
     ]
 }
 
+/// Shared chrome for a Filer row-context menu row: always icon, dimmed when
+/// disabled. Callers chain `.on_click(...)`.
+pub(in crate::shell) fn filer_context_row(
+    id: (&'static str, usize),
+    icon: IconName,
+    label: &'static str,
+    hint: &'static str,
+    enabled: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row(id, gpui::transparent_black())
+        .gap(px(8.0))
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
+        })
+        .when(!enabled, |el| el.opacity(0.45))
+        .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(metroterm_ui::ui_text_size(11.5))
+                .text_color(to_hsla(ui.ink))
+                .child(tr(label)),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(metroterm_ui::ui_text_size(11.0))
+                .text_color(to_hsla(ui.muted))
+                .child(hint),
+        )
+}
+
+/// Shared chrome for a pane-switch row: 14x14 check slot (6x6 `menu_check`
+/// dot) plus a plain label. Callers chain padding/`.on_click(...)`.
+pub(in crate::shell) fn pane_switch_row(
+    id: (&'static str, usize),
+    checked: bool,
+    label: gpui::SharedString,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row(id, gpui::transparent_black())
+        .gap(px(8.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(to_hsla(ui.menu_hover)))
+        .child(
+            div()
+                .w(px(14.0))
+                .h(px(14.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(checked, |slot| {
+                    slot.child(div().w(px(6.0)).h(px(6.0)).bg(to_hsla(ui.menu_check)))
+                }),
+        )
+        .child(
+            div()
+                .text_size(metroterm_ui::ui_text_size(11.5))
+                .text_color(to_hsla(ui.ink))
+                .child(label),
+        )
+}
+
+/// Shared chrome for a tab-style context-menu row: optional icon slot, label
+/// and hint; disabled rows dim to `stepper_disabled`. Callers chain
+/// `.on_click(...)` and wrap separators.
+pub(in crate::shell) fn tab_menu_row(
+    id: (&'static str, usize),
+    icon: Option<IconName>,
+    label: &'static str,
+    hint: &'static str,
+    enabled: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    let color = if enabled { ui.ink } else { ui.stepper_disabled };
+    let muted = if enabled {
+        ui.muted
+    } else {
+        ui.stepper_disabled
+    };
+    create_menu_row(id, gpui::transparent_black())
+        .pr(px(10.0))
+        .gap(px(8.0))
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
+        })
+        .child(
+            div()
+                .w(px(14.0))
+                .flex_shrink_0()
+                .when_some(icon, |el, icon| {
+                    el.child(create_icon(icon, 14.0, to_hsla(muted)))
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(metroterm_ui::ui_text_size(12.0))
+                .text_color(to_hsla(color))
+                .child(tr(label)),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(metroterm_ui::ui_text_size(11.0))
+                .text_color(to_hsla(muted))
+                .child(hint),
+        )
+}
+
+/// Right-click menu rows for a row in the Sessions panel: rename, reconnect,
+/// disconnect and close reuse the terminal-tab context action codes.
+pub(in crate::shell) fn session_list_context_rows()
+-> [(usize, Option<IconName>, &'static str, &'static str, bool); 4] {
+    [
+        (0, Some(IconName::Rename), "Rename tab…", "", false),
+        (5, Some(IconName::Refresh), "Reconnect", "", false),
+        (6, Some(IconName::Unplug), "Disconnect", "", false),
+        (7, Some(IconName::Close), "Close tab", "Ctrl+Shift+W", true),
+    ]
+}
+
 pub(in crate::shell) fn monitor_context_rows()
 -> [(IconName, &'static str, &'static str, MonitorProcessAction); 5] {
     [

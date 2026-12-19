@@ -14,7 +14,7 @@ use super::cell::{RenderCell, UnderlineKind};
 
 /// Style shared by a run of cells; runs break when it changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct GlyphStyle {
+pub struct GlyphStyle {
     pub(crate) fg: gpui::Hsla,
     pub(crate) bold: bool,
     pub(crate) italic: bool,
@@ -37,11 +37,11 @@ impl GlyphStyle {
         }
     }
 
-    pub(crate) fn draws_on_blanks(&self) -> bool {
+    pub fn draws_on_blanks(&self) -> bool {
         self.underline != UnderlineKind::None || self.strikeout || self.link_hover
     }
 
-    pub(crate) fn underline_style(&self) -> Option<UnderlineStyle> {
+    pub fn underline_style(&self) -> Option<UnderlineStyle> {
         (matches!(self.underline, UnderlineKind::Single | UnderlineKind::Curly)
             || (self.link_hover && self.underline == UnderlineKind::None))
             .then(|| UnderlineStyle {
@@ -51,7 +51,7 @@ impl GlyphStyle {
             })
     }
 
-    pub(crate) fn strikethrough_style(&self) -> Option<StrikethroughStyle> {
+    pub fn strikethrough_style(&self) -> Option<StrikethroughStyle> {
         self.strikeout.then_some(StrikethroughStyle {
             thickness: px(1.),
             color: Some(self.fg),
@@ -61,7 +61,7 @@ impl GlyphStyle {
 
 /// One shaped piece of a row.
 #[derive(Debug, PartialEq)]
-pub(crate) enum RowSeg {
+pub enum RowSeg {
     Run {
         start: usize,
         cells: usize,
@@ -115,7 +115,7 @@ fn char_string(c: char) -> SharedString {
 }
 
 /// Group a row's cells into shaped runs, wide glyphs, clusters and solos.
-pub(crate) fn segment_row(row: &[RenderCell]) -> Vec<RowSeg> {
+pub fn segment_row(row: &[RenderCell]) -> Vec<RowSeg> {
     let mut segs = Vec::new();
     let mut col = 0;
     while col < row.len() {
@@ -252,7 +252,7 @@ pub(crate) fn segment_row(row: &[RenderCell]) -> Vec<RowSeg> {
 }
 
 /// How much room a run's ink gets, in pixels.
-pub(crate) fn seg_budget(
+pub fn seg_budget(
     solo: bool,
     measured: bool,
     cells: usize,
@@ -274,7 +274,7 @@ pub(crate) fn seg_budget(
 
 /// How much to shrink a segment so its ink stops inside its budget. Never
 /// more than 1.
-pub(crate) fn fit_scale(ink: Pixels, budget: Pixels) -> f32 {
+pub fn fit_scale(ink: Pixels, budget: Pixels) -> f32 {
     if ink <= budget || ink <= px(0.) {
         1.
     } else {
@@ -282,11 +282,21 @@ pub(crate) fn fit_scale(ink: Pixels, budget: Pixels) -> f32 {
     }
 }
 
+/// How much to shrink a glyph so its ink height fits `height`. Never more
+/// than 1.
+pub fn fit_height_scale(ink_height: Pixels, height: Pixels) -> f32 {
+    if ink_height <= height || ink_height <= px(0.) {
+        1.
+    } else {
+        height.as_f32() / ink_height.as_f32()
+    }
+}
+
 /// The most an icon is ever enlarged by.
 const MAX_ICON_GROWTH: f32 = 2.;
 
 /// Whether a character is an icon (a Unicode Private Use Area code point).
-pub(crate) fn is_icon(c: char) -> bool {
+pub fn is_icon(c: char) -> bool {
     matches!(
         c as u32,
         0xE000..=0xE0AF | 0xE0D8..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD
@@ -294,7 +304,7 @@ pub(crate) fn is_icon(c: char) -> bool {
 }
 
 /// Whether the cell after an icon can lend it room.
-pub(crate) fn lends_to_icon(row: &[RenderCell], start: usize, cells: usize) -> bool {
+pub fn lends_to_icon(row: &[RenderCell], start: usize, cells: usize) -> bool {
     let Some(icon) = row.get(start) else {
         return false;
     };
@@ -311,7 +321,11 @@ pub(crate) fn lends_to_icon(row: &[RenderCell], start: usize, cells: usize) -> b
 }
 
 /// How to size an icon a fallback face supplied, and how many cells it spans.
-pub(crate) fn icon_fit(
+///
+/// `height` is the target ink height — callers pass the primary face's letter
+/// scale, not the em box, so an already em-sized icon stops at that height
+/// instead of being grown to fill a lending cell.
+pub fn icon_fit(
     ink: Bounds<Pixels>,
     cell_width: Pixels,
     cells: usize,
@@ -343,7 +357,7 @@ pub(crate) fn icon_fit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::px;
+    use gpui::{point, px, size};
 
     fn cell(c: char) -> RenderCell {
         RenderCell {
@@ -400,6 +414,30 @@ mod tests {
             &segs[0],
             RowSeg::Cluster { col: 0, cells: 1, text, wide_base: false } if text == "e\u{0301}"
         ));
+    }
+
+    #[test]
+    fn icon_fit_targets_height_not_two_cell_growth() {
+        // An em-sized Font Awesome folder (7.0 x 6.5 at font size 10) beside a
+        // blank cell: grown to fill two cells it would reach full em height and
+        // look like a blob; with the letter-scale height target it stops there.
+        let ink = Bounds::new(point(px(0.0), px(0.0)), size(px(7.0), px(6.5)));
+        let (scale, spans) = icon_fit(ink, px(5.5), 1, true, px(7.0));
+        assert_eq!(spans, 2);
+        assert!((scale * 6.5 - 7.0).abs() < 0.01);
+        assert!(scale < (11.0_f32 / 7.0).min(2.0));
+        // A tiny icon still grows toward the target, capped at 2x.
+        let tiny = Bounds::new(point(px(0.0), px(0.0)), size(px(3.0), px(3.0)));
+        let (scale, spans) = icon_fit(tiny, px(5.5), 1, true, px(7.0));
+        assert_eq!(spans, 2);
+        assert!((scale - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn fit_height_scale_only_shrinks() {
+        assert_eq!(fit_height_scale(px(28.), px(14.)), 0.5);
+        assert_eq!(fit_height_scale(px(12.), px(14.)), 1.);
+        assert_eq!(fit_height_scale(px(0.), px(14.)), 1.);
     }
 
     #[test]

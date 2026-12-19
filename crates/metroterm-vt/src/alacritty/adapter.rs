@@ -2,7 +2,7 @@
 use super::AlacrittyCore;
 use crate::{
     RecentText, Result, ScrollCommand, SharedTerm, TerminalGridSize, TerminalSnapshot,
-    VtEngineError, VtKeyInput, VtMouseInput, VtSideEffects,
+    VtKeyInput, VtMouseInput, VtSideEffects,
 };
 use alacritty_terminal::grid::Scroll;
 use metroterm_theme::TerminalScheme;
@@ -106,9 +106,6 @@ impl TerminalEmulator {
     }
     pub fn retained_ansi(&self) -> Result<String> {
         self.inner.retained_ansi()
-    }
-    pub fn encode_state_snapshot(&self) -> Result<Vec<u8>> {
-        Err(VtEngineError::UnsupportedOperation)
     }
     pub fn snapshot(&mut self, _force: bool) -> Result<Arc<TerminalSnapshot>> {
         Ok(self.inner.snapshot())

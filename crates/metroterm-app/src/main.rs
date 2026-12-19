@@ -27,12 +27,31 @@ fn desktop_application() -> gpui::Application {
     gpui_platform::application().with_assets(metroterm_ui::icons::IconAssets)
 }
 
+/// The desktop window icon, decoded once from the mainline MetroTerm artwork.
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    use std::sync::{Arc, OnceLock};
+    static ICON: OnceLock<Option<Arc<image::RgbaImage>>> = OnceLock::new();
+    ICON.get_or_init(|| {
+        image::load_from_memory(include_bytes!("../assets/app-icon.png"))
+            .ok()
+            .map(|img| Arc::new(img.to_rgba8()))
+    })
+    .clone()
+}
+
 fn main() -> Result<()> {
     let config_dir = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
-        .join(".metrotermGpu");
+        .join(".metroterm");
+    // One-time migration: early GPUI builds persisted into `~/.metrotermGpu`.
+    // Adopt that data only when the shared `~/.metroterm` directory is absent,
+    // so an existing mainline install is never overwritten.
+    let legacy_dir = config_dir.with_file_name(".metrotermGpu");
+    if !config_dir.exists() && legacy_dir.exists() {
+        let _ = std::fs::rename(&legacy_dir, &config_dir);
+    }
     metroterm_logging::install_panic_reporter(config_dir);
     info!("Starting MetroTerm v{}", env!("CARGO_PKG_VERSION"));
 
@@ -73,6 +92,7 @@ fn main() -> Result<()> {
             }),
             focus: true,
             show: true,
+            icon: window_icon(),
             is_movable: true,
             is_resizable: true,
             is_minimizable: true,

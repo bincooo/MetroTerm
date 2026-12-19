@@ -135,7 +135,7 @@ impl MetroDialogWindow {
         } else {
             "black"
         };
-        let dir = dirs::home_dir().map(|home| home.join(".metrotermGpu/themes").join(folder));
+        let dir = dirs::home_dir().map(|home| home.join(".metroterm/themes").join(folder));
         if let Some(dir) = dir {
             if let Err(error) = std::fs::create_dir_all(&dir) {
                 self.scheme_error = Some((
@@ -246,7 +246,7 @@ impl MetroDialogWindow {
                             .on_click(cx.listener(|this, _, window, dcx| { window.focus(&this.focus_handle, dcx); this.workbench.update(dcx, |wb, wcx| { wb.commit_number_edit(wcx); wb.active_input=ActiveTextInput::LogPath; wb.edit_field=ActiveTextInput::None; wb.log_level_open=false; wcx.notify(); }); }))
                             .child(wb.interactive_edit_value(ActiveTextInput::LogPath, draft.path.clone(), 0, wb.edit_value_view(ActiveTextInput::LogPath, &draft.path, if draft.path.is_empty() && active != ActiveTextInput::LogPath { "留空使用默认路径" } else { &draft.path }), self.workbench.clone(), self.focus_handle.clone())))
                         .child(create_dialog_secondary_button("log-open-folder", &ui).px(px(0.0)).w(px(26.0)).h(px(26.0)).on_click(cx.listener(|this, _, _, dcx| this.choose_log_directory(dcx))).child(create_icon(IconName::Folder, 15.0, to_hsla(ui.ink)))))
-                    .child(hint("Default: ~/.metrotermGpu/logs/metroterm.log")))
+                    .child(hint("Default: ~/.metroterm/logs/metroterm.log")))
                 .child(div().flex().flex_col().gap(px(4.0)).child(label("Log format"))
                     .child(create_segmented_group(&ui)
                         .child(format_button("log-format-text", "Text", LogFormat::Text))

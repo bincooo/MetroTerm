@@ -23,19 +23,21 @@ mod layout;
 mod lock;
 mod mcp;
 mod monitor;
+mod panel_plugins;
 mod sender;
 #[cfg(test)]
 mod tests;
 mod tunnels;
 use chrome::menus::{
     clear_shortcut_status, explorer_context_rows, monitor_context_rows, popup_menu_height_at_scale,
-    terminal_tab_context_rows, terminal_text_context_height, terminal_text_context_rows,
-    terminal_text_context_width, top_menu_left,
+    filer_context_row, pane_switch_row, session_list_context_rows, tab_menu_row, terminal_tab_context_rows, terminal_text_context_height,
+    terminal_text_context_rows, terminal_text_context_width, top_menu_left,
 };
 #[cfg(test)]
 use chrome::menus::{popup_menu_height, top_menu_height};
 #[cfg(test)]
 use chrome::popovers::{compact_shadow_hit, shadowed_popup_bounds, submenu_shadowed_popup_bounds};
+pub(in crate::shell) use panel_plugins::{PanelRegistry, SystemInfoPanel};
 use chrome::popovers::{
     dismiss_compact_shadow_click, is_context_popup, native_popup_origin,
     shadowed_popup_bounds_scaled, submenu_shadowed_popup_bounds_scaled, workbench_popup_options,
@@ -60,7 +62,6 @@ use lifecycle::available_local_shells;
 use mcp::{control as mcp_control, write as mcp_write};
 use monitor::remote as remote_monitor;
 use serde::{Deserialize, Serialize};
-use sessions::panel_label;
 #[cfg(test)]
 use sessions::{is_tmux_command, workspace_tooltip};
 use settings::appearance::is_builtin_terminal_theme_path;
@@ -114,7 +115,7 @@ use metroterm_ui::{
     create_dialog_padded_content, create_dialog_primary_button, create_dialog_scroll_content,
     create_dialog_secondary_button, create_dialog_titlebar, create_drag_preview, create_form_field,
     create_form_hint, create_form_label, create_form_preview, create_form_section,
-    create_form_text_input, create_icon, create_icon_button, create_input_icon_slot,
+    create_form_text_input, create_icon, create_icon_button, create_input_icon_slot, create_password_eye_slot,
     create_menu_row, create_menu_separator, create_number_field, create_number_step,
     create_number_stepper, create_number_value_area, create_radio, create_scrollbar_geometry,
     create_segmented_group, create_segmented_option, create_select_indicator, create_select_menu,
@@ -299,6 +300,7 @@ enum ActiveTextInput {
     PaletteSearch,
     NewSessionName,
     NewSessionHost,
+    NewSessionTerm,
     NewSessionUser,
     NewSessionIdentityFile,
     NewSessionDefaultShell,
@@ -520,10 +522,12 @@ impl NumberDraft {
 enum FloatingPopover {
     TerminalMore,
     TerminalTabContext,
+    SessionListContext,
     TerminalTextContext,
     ExplorerContext,
     FilerMore,
     FilerRowContext,
+    FilerBlankContext,
     PaneSettings(DockZone, usize),
     SenderTarget,
     MonitorInterval,
@@ -949,16 +953,10 @@ impl SavedWindowSize {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct SavedWorkspaces {
-    version: u32,
-    current_window: usize,
-    explorer: ExplorerTree,
-    #[serde(default)]
-    recent_profile_ids: Vec<String>,
-    windows: Vec<SavedWorkspace>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    main_window_size: Option<SavedWindowSize>,
+/// Appearance, proxy, and session defaults shared between the legacy
+/// `SavedWorkspaces` envelope and the split `settings.json` document.
+#[derive(Clone, Serialize, Deserialize)]
+struct PersistedSettings {
     #[serde(default)]
     focus_options: FocusOptions,
     #[serde(default)]
@@ -1003,11 +1001,25 @@ struct SavedWorkspaces {
     default_ssh_port: Option<u16>,
     #[serde(default)]
     default_shell: Option<String>,
-    #[serde(default)]
-    tunnels: Vec<tunnels::Config>,
 }
 
-/// Session-side persistence: `~/.metrotermGpu/sessions.json`.
+#[derive(Serialize, Deserialize)]
+struct SavedWorkspaces {
+    version: u32,
+    current_window: usize,
+    explorer: ExplorerTree,
+    #[serde(default)]
+    recent_profile_ids: Vec<String>,
+    windows: Vec<SavedWorkspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    main_window_size: Option<SavedWindowSize>,
+    #[serde(default)]
+    tunnels: Vec<tunnels::Config>,
+    #[serde(flatten)]
+    settings: PersistedSettings,
+}
+
+/// Session-side persistence: `~/.metroterm/sessions.json`.
 #[derive(Serialize, Deserialize)]
 struct SavedSessions {
     version: u32,
@@ -1022,56 +1034,18 @@ struct SavedSessions {
     tunnels: Vec<tunnels::Config>,
 }
 
-/// Settings-side persistence: `~/.metrotermGpu/settings.json`, including the
+fn default_settings_version() -> u32 {
+    1
+}
+
+/// Settings-side persistence: `~/.metroterm/settings.json`, including the
 /// `lock`/`mcp`/`log` sections that used to live in standalone files.
 #[derive(Serialize, Deserialize)]
 struct SavedSettings {
     #[serde(default = "default_settings_version")]
     version: u32,
-    #[serde(default)]
-    focus_options: FocusOptions,
-    #[serde(default)]
-    font_ligatures: bool,
-    #[serde(default)]
-    ui_font: Option<String>,
-    #[serde(default = "default_ui_font_size")]
-    ui_font_size: u32,
-    #[serde(default)]
-    terminal_font: Option<String>,
-    #[serde(default)]
-    terminal_scheme_path: Option<String>,
-    #[serde(default = "default_true")]
-    bold_text: bool,
-    #[serde(default = "default_true")]
-    cursor_blink: bool,
-    #[serde(default)]
-    cursor_style: u8,
-    #[serde(default = "default_scrollback_lines")]
-    scrollback_lines: u32,
-    #[serde(default = "default_background_opacity")]
-    background_opacity: u8,
-    #[serde(default = "default_background_opacity")]
-    window_opacity: u8,
-    #[serde(default)]
-    agent_sound_choice: crate::shell::agent::AgentSound,
-    #[serde(default)]
-    agent_sound: crate::shell::agent::AgentSound,
-    #[serde(default)]
-    language: Language,
-    #[serde(default)]
-    native_titlebar: bool,
-    #[serde(default)]
-    global_proxy: ProxySpec,
-    #[serde(default)]
-    global_proxy_username: Option<String>,
-    #[serde(default)]
-    global_proxy_credential_id: Option<String>,
-    #[serde(default)]
-    default_session: Option<ConnectionProfile>,
-    #[serde(default)]
-    default_ssh_port: Option<u16>,
-    #[serde(default)]
-    default_shell: Option<String>,
+    #[serde(flatten)]
+    settings: PersistedSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lock: Option<metroterm_lock::LockSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1080,36 +1054,37 @@ struct SavedSettings {
     log: Option<LogSettings>,
 }
 
-fn default_settings_version() -> u32 {
-    1
+impl std::ops::Deref for SavedWorkspaces {
+    type Target = PersistedSettings;
+    fn deref(&self) -> &PersistedSettings {
+        &self.settings
+    }
+}
+
+impl std::ops::DerefMut for SavedWorkspaces {
+    fn deref_mut(&mut self) -> &mut PersistedSettings {
+        &mut self.settings
+    }
+}
+
+impl std::ops::Deref for SavedSettings {
+    type Target = PersistedSettings;
+    fn deref(&self) -> &PersistedSettings {
+        &self.settings
+    }
+}
+
+impl std::ops::DerefMut for SavedSettings {
+    fn deref_mut(&mut self) -> &mut PersistedSettings {
+        &mut self.settings
+    }
 }
 
 impl From<&SavedWorkspaces> for SavedSettings {
     fn from(saved: &SavedWorkspaces) -> Self {
         Self {
             version: 1,
-            focus_options: saved.focus_options.clone(),
-            font_ligatures: saved.font_ligatures,
-            ui_font: saved.ui_font.clone(),
-            ui_font_size: saved.ui_font_size,
-            terminal_font: saved.terminal_font.clone(),
-            terminal_scheme_path: saved.terminal_scheme_path.clone(),
-            bold_text: saved.bold_text,
-            cursor_blink: saved.cursor_blink,
-            cursor_style: saved.cursor_style,
-            scrollback_lines: saved.scrollback_lines,
-            background_opacity: saved.background_opacity,
-            window_opacity: saved.window_opacity,
-            agent_sound_choice: saved.agent_sound_choice,
-            agent_sound: saved.agent_sound,
-            language: saved.language,
-            native_titlebar: saved.native_titlebar,
-            global_proxy: saved.global_proxy.clone(),
-            global_proxy_username: saved.global_proxy_username.clone(),
-            global_proxy_credential_id: saved.global_proxy_credential_id.clone(),
-            default_session: saved.default_session.clone(),
-            default_ssh_port: saved.default_ssh_port,
-            default_shell: saved.default_shell.clone(),
+            settings: saved.settings.clone(),
             lock: None,
             mcp: None,
             log: None,
@@ -1268,6 +1243,8 @@ pub struct Workbench {
     pub tabs: Vec<TerminalTabEntry>,
     pub active_tab_idx: usize,
     pub dock_panes: DockWorkspacePanes,
+    /// Plugin registry driving dock body dispatch, switchers and metadata.
+    panel_registry: PanelRegistry,
     pub monitor_interval_secs: u64,
     monitor_next_at: Option<Instant>,
     monitor_window_visible: bool,
@@ -1276,6 +1253,8 @@ pub struct Workbench {
     pub palette_query: String,
     pub draft_session_name: String,
     pub draft_session_host: String,
+    /// Terminal type for the session's `TERM` variable; empty uses the default.
+    pub draft_session_term: String,
     pub draft_session_user: String,
     /// Jump hosts for the session being edited, in connection order. Each hop
     /// carries its own host, port, user, auth method, key path and remember flag.
@@ -1487,6 +1466,9 @@ pub struct Workbench {
     terminal_more_target: Option<String>,
     terminal_context_target: Option<String>,
     terminal_context_pos: (f32, f32),
+    session_list_context_target: Option<String>,
+    session_list_context_pos: (f32, f32),
+    filer_blank_context_pos: (f32, f32),
     tmux_prefix: ShortcutPrefix,
     tmux_resize_repeat: Option<ResizeRepeat>,
     persistence_last: Option<Vec<u8>>,
@@ -1618,10 +1600,23 @@ struct ExportFingerprint {
     ctime: (i64, i64),
 }
 
+/// Common terminal types offered by the editable TERM dropdown.
+pub(in crate::shell) const TERM_CHOICES: &[&str] = &[
+    "xterm-256color",
+    "xterm-kitty",
+    "xterm-ghostty",
+    "screen-256color",
+    "tmux-256color",
+    "xterm",
+    "linux",
+    "vt100",
+];
+
 /// Real native OS child dialog window (`WindowKind::Dialog`) hosting all MetroTerm modal UIs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SessionPopup {
     Shell,
+    Term,
     Folder,
 }
 
@@ -1629,6 +1624,7 @@ enum SessionPopup {
 enum DialogSelectPopup {
     Folder,
     Shell,
+    Term,
     LogLevel,
     AgentSound,
     TerminalColors,
@@ -1661,6 +1657,7 @@ pub struct MetroDialogWindow {
     log_folder_choosing: bool,
     session_popup: Option<SessionPopup>,
     session_shell_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    session_term_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     session_folder_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     session_local_shell: String,
     session_remote_host: String,

@@ -136,6 +136,30 @@ pub fn create_input_icon_slot() -> gpui::Div {
         .justify_end()
 }
 
+/// Password visibility eye for form inputs: icon slot with click and
+/// mouse-down affordances; callers chain `.on_click(...)` to flip their own
+/// visibility flag.
+#[must_use]
+pub fn create_password_eye_slot(
+    id: impl Into<gpui::ElementId>,
+    show: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_input_icon_slot()
+        .id(id)
+        .cursor_pointer()
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(create_icon(
+            if show {
+                IconName::Eye
+            } else {
+                IconName::EyeOff
+            },
+            14.0,
+            to_hsla(if show { ui.ink } else { ui.muted }),
+        ))
+}
+
 /// An explicitly non-interactive select display; use create_select_trigger for live menus.
 pub fn create_form_readonly_select(value: impl Into<SharedString>, ui: &UiTokens) -> gpui::Div {
     div()
@@ -630,29 +654,6 @@ fn follow_caret(offset: Pixels, width: Pixels, text_width: Pixels, caret: Pixels
         next = caret + px(FORM_CARET_WIDTH) - width;
     }
     next.max(px(0.0)).min(max_offset)
-}
-
-/// A field-wide UTF-8-aware hit area without automatic horizontal scrolling.
-pub fn create_text_hitbox(
-    id: impl Into<ElementId>,
-    text: String,
-    content: gpui::Div,
-    align_right: bool,
-    on_down: impl Fn(usize, &MouseDownEvent, &mut Window, &mut App) + 'static,
-    on_drag: impl Fn(usize, &mut App) + 'static,
-    on_up: impl Fn(&mut App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    create_scrolling_text_hitbox(
-        id,
-        text,
-        content,
-        align_right,
-        TextViewport::default(),
-        None,
-        on_down,
-        on_drag,
-        on_up,
-    )
 }
 
 /// An editable viewport that clips its content and follows the caret horizontally.

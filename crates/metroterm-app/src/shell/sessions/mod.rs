@@ -1433,16 +1433,10 @@ impl Workbench {
 
 // These labels are application-owned; user-provided names are interpolated only
 // after translating the surrounding template and are never passed to the catalog.
-pub(in crate::shell) fn panel_label(view: DockPanelView) -> &'static str {
-    tr(match view {
-        DockPanelView::Explorer => "Explorer",
-        DockPanelView::Filer => "Files",
-        DockPanelView::Sender => "Sender",
-        DockPanelView::Sessions => "Session",
-        DockPanelView::Monitor => "Monitor",
-        DockPanelView::Snippets => "Snippets",
-        DockPanelView::Tunnels => "Tunnels",
-    })
+impl Workbench {
+    pub(in crate::shell) fn panel_label(&self, view: DockPanelView) -> &'static str {
+        self.panel_registry.label(view)
+    }
 }
 
 #[cfg(test)]

@@ -20,16 +20,7 @@ impl Workbench {
         let separators = rows.iter().filter(|row| row.separator_before).count();
         let menu_h = popup_menu_height_at_scale(rows.len(), separators, scale);
         let (left_x, _, top_y, opens_down) = if let Some(b) = self.filer_more_bounds.get() {
-            Self::resolve_pane_settings_popup_rect(
-                b.origin.x / px(1.0) - content_left,
-                b.origin.y / px(1.0) - content_top,
-                b.size.width / px(1.0),
-                b.size.height / px(1.0),
-                menu_w,
-                menu_h,
-                win_w,
-                win_h,
-            )
+            Self::popup_rect_for_bounds(b, content_left, content_top, menu_w, menu_h, win_w, win_h)
         } else {
             (
                 (geom.left_panel.right() - menu_w - 6.0).max(6.0),

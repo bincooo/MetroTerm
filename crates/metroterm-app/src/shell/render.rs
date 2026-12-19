@@ -647,29 +647,9 @@ impl Render for Workbench {
             .when(self.ssh_password_prompt.is_some(), |el| {
                 el.child(self.render_ssh_password_prompt(cx))
             })
-            .when(
-                matches!(self.window_dialog, Some(WindowDialog::Exit))
-                    && !self.native_confirmation_open,
-                |el| el.child(self.render_window_dialog(WindowDialog::Exit, cx)),
-            )
+            .children(self.exit_dialog_overlay(cx))
             // macOS-style crisp `1px` outer window perimeter border (adapts to Dark / Light / Gold)
-            .when(
-                !self.native_decorations_active
-                    && !window.is_maximized()
-                    && !window.is_fullscreen(),
-                |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .border_1()
-                            .border_color(to_hsla(ui.window_border)),
-                    )
-                },
-            )
+            .children(self.window_border_overlay(window))
             .when(
                 self.dialog_window.is_some() || self.native_confirmation_open,
                 |el| {
@@ -693,26 +673,7 @@ impl Render for Workbench {
         // Unpadded window root: the inset panel sits inside, while the resize
         // handle layer is a sibling measured from the real window edge so its
         // corners cover the transparent shadow margin too.
-        div()
-            .relative()
-            .size_full()
-            .child(
-                div()
-                    .size_full()
-                    .bg(gpui::transparent_black())
-                    .pl(px(left))
-                    .pr(px(right))
-                    .pt(px(top))
-                    .pb(px(bottom))
-                    .child(
-                        div()
-                            .size_full()
-                            .when(left + right + top + bottom > 0.0, |el| {
-                                el.shadow(Workbench::window_shadows(&ui))
-                            })
-                            .child(content),
-                    ),
-            )
+        Workbench::window_root_with_inset(content, left, right, top, bottom, &ui)
             .children(self.render_client_window_resize_handles(window, show_panels))
             .into_any_element()
     }

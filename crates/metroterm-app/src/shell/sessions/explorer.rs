@@ -145,6 +145,7 @@ impl Workbench {
         } else {
             profile.host.clone()
         };
+        self.draft_session_term = profile.term.clone().unwrap_or_default();
         self.draft_session_user = profile.username.clone();
         self.draft_ssh_jumps = profile.ssh_jumps.clone();
         self.draft_jump_passwords.clear();
@@ -761,111 +762,92 @@ impl Workbench {
                 )
             }
         };
-        div()
-            .id("explorer-dialog-backdrop")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .bg(gpui::black().opacity(0.45))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .w(px(390.0))
-                    .max_w_full()
-                    .bg(to_hsla(ui.menu_bg))
-                    .border_1()
-                    .border_color(to_hsla(ui.window_border))
-                    .shadow(Self::floating_menu_shadows(ui))
-                    .flex()
-                    .flex_col()
-                    .child(create_dialog_embedded_titlebar(
-                        ui,
-                        tr("Explorer"),
-                        tr(title),
-                        div(),
-                    ))
-                    .child(
-                        create_dialog_padded_content()
-                            .child(
+        dialogs::modal_backdrop("explorer-dialog-backdrop").child(
+            dialogs::modal_card(ui, 390.0)
+                .child(create_dialog_embedded_titlebar(
+                    ui,
+                    tr("Explorer"),
+                    tr(title),
+                    div(),
+                ))
+                .child(
+                    create_dialog_padded_content()
+                        .child(
+                            div()
+                                .text_size(metroterm_ui::ui_text_size(12.0))
+                                .text_color(to_hsla(ui.ink))
+                                .child(hint),
+                        )
+                        .when(input, |el| {
+                            el.child(
+                                create_form_field(
+                                    div()
+                                        .id("explorer-name-input")
+                                        .relative()
+                                        .h(px(26.0))
+                                        .px(px(8.0)),
+                                    ui,
+                                    self.active_input == ActiveTextInput::ExplorerName,
+                                )
+                                .overflow_hidden()
+                                .flex()
+                                .items_center()
+                                .text_size(metroterm_ui::ui_text_size(12.0))
+                                .text_color(to_hsla(ui.ink))
+                                .cursor_text()
+                                .child(ime::anchor(cx.entity(), self.focus_handle.clone()))
+                                .child(
+                                    self.interactive_edit_value(
+                                        ActiveTextInput::ExplorerName,
+                                        self.explorer_name_draft.clone(),
+                                        0,
+                                        self.edit_value_view(
+                                            ActiveTextInput::ExplorerName,
+                                            &self.explorer_name_draft,
+                                            &self.explorer_name_draft,
+                                        ),
+                                        cx.entity(),
+                                        self.focus_handle.clone(),
+                                    ),
+                                ),
+                            )
+                        })
+                        .when(input && self.status_message == "名称不能为空", |el| {
+                            el.child(
                                 div()
                                     .text_size(metroterm_ui::ui_text_size(12.0))
                                     .text_color(to_hsla(ui.ink))
-                                    .child(hint),
+                                    .child(tr("Name cannot be empty")),
                             )
-                            .when(input, |el| {
-                                el.child(
-                                    create_form_field(
-                                        div()
-                                            .id("explorer-name-input")
-                                            .relative()
-                                            .h(px(26.0))
-                                            .px(px(8.0)),
-                                        ui,
-                                        self.active_input == ActiveTextInput::ExplorerName,
-                                    )
-                                    .overflow_hidden()
-                                    .flex()
-                                    .items_center()
-                                    .text_size(metroterm_ui::ui_text_size(12.0))
-                                    .text_color(to_hsla(ui.ink))
-                                    .cursor_text()
-                                    .child(ime::anchor(cx.entity(), self.focus_handle.clone()))
-                                    .child(
-                                        self.interactive_edit_value(
-                                            ActiveTextInput::ExplorerName,
-                                            self.explorer_name_draft.clone(),
-                                            0,
-                                            self.edit_value_view(
-                                                ActiveTextInput::ExplorerName,
-                                                &self.explorer_name_draft,
-                                                &self.explorer_name_draft,
-                                            ),
-                                            cx.entity(),
-                                            self.focus_handle.clone(),
-                                        ),
-                                    ),
-                                )
+                        }),
+                )
+                .child(
+                    create_dialog_footer(ui)
+                        .child(
+                            create_dialog_secondary_button("explorer-dialog-cancel", ui)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.explorer_dialog = None;
+                                    this.active_input = ActiveTextInput::None;
+                                    if let Some(t) = this.tabs.get(this.active_tab_idx) {
+                                        let fh = t.primary_view.read(cx).focus_handle.clone();
+                                        window.focus(&fh, cx);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(tr("Cancel")),
+                        )
+                        .child(
+                            (if input {
+                                create_dialog_primary_button("explorer-dialog-confirm", ui)
+                            } else {
+                                create_dialog_danger_button("explorer-dialog-confirm", ui)
                             })
-                            .when(input && self.status_message == "名称不能为空", |el| {
-                                el.child(
-                                    div()
-                                        .text_size(metroterm_ui::ui_text_size(12.0))
-                                        .text_color(to_hsla(ui.ink))
-                                        .child(tr("Name cannot be empty")),
-                                )
-                            }),
-                    )
-                    .child(
-                        create_dialog_footer(ui)
-                            .child(
-                                create_dialog_secondary_button("explorer-dialog-cancel", ui)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.explorer_dialog = None;
-                                        this.active_input = ActiveTextInput::None;
-                                        if let Some(t) = this.tabs.get(this.active_tab_idx) {
-                                            let fh = t.primary_view.read(cx).focus_handle.clone();
-                                            window.focus(&fh, cx);
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .child(tr("Cancel")),
-                            )
-                            .child(
-                                (if input {
-                                    create_dialog_primary_button("explorer-dialog-confirm", ui)
-                                } else {
-                                    create_dialog_danger_button("explorer-dialog-confirm", ui)
-                                })
-                                .child(tr(if input { "Save" } else { "Delete" }))
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| this.submit_explorer_dialog(window, cx),
-                                )),
-                            ),
-                    ),
-            )
+                            .child(tr(if input { "Save" } else { "Delete" }))
+                            .on_click(cx.listener(
+                                |this, _, window, cx| this.submit_explorer_dialog(window, cx),
+                            )),
+                        ),
+                ),
+        )
     }
 }

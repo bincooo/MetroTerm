@@ -8,7 +8,7 @@ const STATES: &[&str] = &["idle", "working", "blocked", "done", "unknown"];
 const DEFAULT_STATES: &[&str] = &["idle", "blocked", "done"];
 const INTERVAL: Duration = Duration::from_millis(150);
 
-pub(crate) struct AgentWait {
+pub struct AgentWait {
     terminal: String,
     until: Vec<String>,
     wait: Duration,

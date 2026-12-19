@@ -191,7 +191,7 @@ pub(in crate::shell) fn is_builtin_terminal_theme_path(path: &std::path::Path) -
     ]
     .iter()
     .any(|(folder, name)| {
-        path.parent() == Some(home.join(".metrotermGpu/themes").join(folder).as_path())
+        path.parent() == Some(home.join(".metroterm/themes").join(folder).as_path())
             && path
                 .file_name()
                 .and_then(|s| s.to_str())

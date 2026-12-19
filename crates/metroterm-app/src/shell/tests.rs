@@ -442,16 +442,16 @@ fn simultaneous_exports_never_clobber_the_winner() {
 #[test]
 fn monitor_panel_label_is_consistent_in_english_and_chinese() {
     set_language(Language::English);
-    assert_eq!(panel_label(DockPanelView::Monitor), "Monitor");
+    assert_eq!(PanelRegistry::builtins().label(DockPanelView::Monitor), "Monitor");
     assert_eq!(tr_legacy(DockPanelView::Filer.label_zh()), "Files");
     // Existing dock tabs and switchers use the legacy-label bridge.
     assert_eq!(tr_legacy(DockPanelView::Monitor.label_zh()), "Monitor");
     assert_eq!(
-        tr("Close {panel} tab").replace("{panel}", panel_label(DockPanelView::Monitor)),
+        tr("Close {panel} tab").replace("{panel}", PanelRegistry::builtins().label(DockPanelView::Monitor)),
         "Close Monitor tab"
     );
     set_language(Language::Chinese);
-    assert_eq!(panel_label(DockPanelView::Monitor), "监视器");
+    assert_eq!(PanelRegistry::builtins().label(DockPanelView::Monitor), "监视器");
     assert_eq!(tr_legacy(DockPanelView::Filer.label_zh()), "文件");
     assert_eq!(tr_legacy(DockPanelView::Monitor.label_zh()), "监视器");
     set_language(Language::English);
@@ -465,7 +465,7 @@ fn tooltips_localize_dynamic_labels_without_translating_user_data() {
         "Session menu"
     );
     assert_eq!(
-        tr("Close {panel} tab").replace("{panel}", panel_label(DockPanelView::Filer)),
+        tr("Close {panel} tab").replace("{panel}", PanelRegistry::builtins().label(DockPanelView::Filer)),
         "Close Files tab"
     );
     assert_eq!(
@@ -489,7 +489,7 @@ fn tooltips_localize_dynamic_labels_without_translating_user_data() {
         "会话菜单"
     );
     assert_eq!(
-        tr("Close {panel} tab").replace("{panel}", panel_label(DockPanelView::Filer)),
+        tr("Close {panel} tab").replace("{panel}", PanelRegistry::builtins().label(DockPanelView::Filer)),
         "关闭文件标签页"
     );
     assert_eq!(
@@ -996,6 +996,11 @@ fn dialog_select_popups_keep_natural_height_without_parent_limits() {
     assert_eq!(
         dialog_select_popup_row_count(DialogSelectPopup::Shell, 100, 3, 0, 0),
         4
+    );
+    assert_eq!(
+        dialog_select_popup_row_count(DialogSelectPopup::Term, 100, 3, 0, 0),
+        TERM_CHOICES.len() + 1,
+        "TERM popup offers the default plus preset terminal types"
     );
     assert_eq!(
         dialog_select_popup_row_count(DialogSelectPopup::LogLevel, 100, 3, 0, 0),

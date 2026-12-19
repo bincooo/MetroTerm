@@ -1,6 +1,27 @@
 use super::*;
 
 impl Workbench {
+    /// Shared chrome for the modal auth dialogs: dimmed backdrop plus the
+    /// 480px bordered panel with an embedded titlebar. `panel_children`
+    /// appends body children to the panel so layout matches the inline chain.
+    fn modal_dialog(
+        id: &'static str,
+        category: impl Into<gpui::SharedString>,
+        title: impl Into<gpui::SharedString>,
+        ui: &UiTokens,
+        panel_children: impl FnOnce(gpui::Div) -> gpui::Div,
+    ) -> gpui::Stateful<gpui::Div> {
+        let panel = panel_children(
+            dialogs::modal_card(ui, 480.0).child(create_dialog_embedded_titlebar(
+                ui,
+                category,
+                title,
+                div(),
+            )),
+        );
+        dialogs::modal_backdrop(id).child(panel)
+    }
+
     fn clear_ssh_password_state(&mut self) {
         self.ssh_password.zeroize();
         self.ssh_remember_password = false;
@@ -268,34 +289,13 @@ impl Workbench {
         let show_credential_actions = is_password && prompt.notice.is_some();
         let show_method_actions =
             is_password && (next_factor_keyboard || next_factor_key || prompt.attempt > 1);
-        div()
-            .id("ssh-password-backdrop")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .bg(gpui::black().opacity(0.45))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .w(px(480.0))
-                    .max_w_full()
-                    .bg(to_hsla(ui.menu_bg))
-                    .border_1()
-                    .border_color(to_hsla(ui.window_border))
-                    .shadow(Self::floating_menu_shadows(ui))
-                    .flex()
-                    .flex_col()
-                    .child(create_dialog_embedded_titlebar(
-                        ui,
-                        tr("Auth"),
-                        tr(title),
-                        div(),
-                    ))
-                    .child(
+        Self::modal_dialog(
+            "ssh-password-backdrop",
+            tr("Auth"),
+            tr(title),
+            ui,
+            |panel| {
+                panel.child(
                         create_dialog_padded_content()
                             // Session summary: icon + session name + endpoint.
                             .child(metroterm_ui::create_info_row(ui, IconName::Server, tab, &endpoint))
@@ -521,8 +521,9 @@ impl Workbench {
                                         this.respond_ssh_password(true, window, cx)
                                     })),
                             ),
-                    ),
-            )
+                    )
+            },
+        )
     }
 
     pub(in crate::shell) fn respond_ssh_prompt(
@@ -584,34 +585,13 @@ impl Workbench {
         } else {
             format!("{}@{host}:{}", session.profile.username, identity.port)
         };
-        div()
-            .id("ssh-host-key-backdrop")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .bg(gpui::black().opacity(0.45))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .w(px(480.0))
-                    .max_w_full()
-                    .bg(to_hsla(ui.menu_bg))
-                    .border_1()
-                    .border_color(to_hsla(ui.window_border))
-                    .shadow(Self::floating_menu_shadows(ui))
-                    .flex()
-                    .flex_col()
-                    .child(create_dialog_embedded_titlebar(
-                        ui,
-                        tr("Security"),
-                        tr("Unknown host key"),
-                        div(),
-                    ))
-                    .child(
+        Self::modal_dialog(
+            "ssh-host-key-backdrop",
+            tr("Security"),
+            tr("Unknown host key"),
+            ui,
+            |panel| {
+                panel.child(
                         create_dialog_padded_content()
                             .child(metroterm_ui::create_info_row(ui, IconName::Lock, tab, &endpoint))
                             .child(
@@ -678,7 +658,8 @@ impl Workbench {
                                         this.respond_ssh_prompt(true, window, cx)
                                     })),
                             ),
-                    ),
-            )
+                    )
+            },
+        )
     }
 }

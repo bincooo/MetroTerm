@@ -574,32 +574,7 @@ impl Workbench {
             ActiveModal::Settings => {
                 self.font_select_open = false;
                 self.ui_font_select_open = false;
-                self.preferences_draft = PreferencesDraft {
-                    mcp: self.mcp.config.clone(),
-                    lock_skip_prompt: self.lock_settings.skip_prompt,
-                    lock_idle_minutes: self.lock_settings.idle_minutes,
-                    agent_sound_choice: self.agent_sound_choice,
-                    agent_sound: self.agent_sound,
-                    native_titlebar: self.native_titlebar,
-                    window_opacity: self.window_opacity,
-                    language: self.language,
-                    theme: self.layout.theme_mode,
-                    ui_font: self.ui_font.clone(),
-                    ui_font_size: self.ui_font_size,
-                    font_size_px: self.layout.font_size_px,
-                    ligatures: self.font_ligatures,
-                    terminal_font: self.terminal_font.clone(),
-                    terminal_scheme_path: self
-                        .terminal_scheme_path
-                        .clone()
-                        .filter(|path| !is_builtin_terminal_theme_path(std::path::Path::new(path)))
-                        .unwrap_or_default(),
-                    bold_text: self.bold_text,
-                    cursor_blink: self.cursor_blink,
-                    cursor_style: self.cursor_style,
-                    scrollback_lines: self.scrollback_lines,
-                    background_opacity: self.background_opacity,
-                };
+                self.preferences_draft = self.preferences_draft_from(true);
                 self.active_input = ActiveTextInput::None;
             }
             ActiveModal::FocusMode

@@ -84,7 +84,7 @@ pub fn resolve(color: Color, palette: &[Rgb; 256], fg: Rgb, bg: Rgb) -> (Rgb, bo
     }
 }
 
-/// SGR 2's colour: the ink at [`DIM_OPACITY`] over its cell, or — on a light
+/// SGR 2's colour: the ink at `DIM_OPACITY` over its cell, or — on a light
 /// cell where that fade would be illegible — the opaque ink the contrast
 /// bisection solves for. `legible` mirrors Settings → Appearance's palette
 /// switch; off keeps the plain fade everywhere.

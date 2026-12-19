@@ -211,16 +211,6 @@ impl SenderPanelState {
         }
     }
 
-    #[must_use]
-    pub fn interval_label(&self) -> String {
-        match self.granularity {
-            SendGranularity::Line => {
-                let secs = (self.line_interval_ms as f64) / 1000.0;
-                format!("{secs:.2} s")
-            }
-            SendGranularity::Char => format!("{} ms", self.char_interval_ms),
-        }
-    }
 
     pub fn step_interval(&mut self, delta: i32) {
         match self.granularity {
@@ -278,18 +268,7 @@ impl SenderPanelState {
         self.buffer.push_str(text);
     }
 
-    pub fn toggle_selected_tab(&mut self, tab_id: &str) {
-        if let Some(pos) = self.selected_tab_ids.iter().position(|id| id == tab_id) {
-            self.selected_tab_ids.remove(pos);
-        } else {
-            self.selected_tab_ids.push(tab_id.to_owned());
-        }
-    }
 
-    #[must_use]
-    pub fn line_count(&self) -> usize {
-        self.buffer.split('\n').count().max(1)
-    }
 
     /// Compiles the current Sender buffer and controls into an executable `SendPlan`.
     pub fn build_plan(

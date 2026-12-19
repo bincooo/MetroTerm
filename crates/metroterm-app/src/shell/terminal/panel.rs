@@ -83,8 +83,12 @@ impl Workbench {
             )
             .child(
                 // Each pane owns its tab strip and activates on chrome clicks.
-                div()
-                    .id(("pane-tab-bar", path))
+                metroterm_ui::create_tab_bar(
+                    ("pane-tab-bar", path),
+                    m.tab_bar_height,
+                    to_hsla(ui.tab_bar_bg),
+                    Some(to_hsla(ui.line)),
+                )
                     .drag_over::<TerminalTabDrag>(move |style, drag, _, _| {
                         if drag.workspace == drag_workspace { style.bg(drag_over_bg) } else { style }
                     })
@@ -111,13 +115,7 @@ impl Workbench {
                             }
                         }
                     }))
-                    .h(px(m.tab_bar_height))
-                    .w_full()
-                    .bg(to_hsla(ui.tab_bar_bg))
-                    .border_b_1()
-                    .border_color(to_hsla(ui.line))
-                    .flex()
-                    .items_center()
+
                     .child(
                         div()
                             .id(("pane-tab-scroll", path))
@@ -168,8 +166,12 @@ impl Workbench {
                                             label: title.clone(), icon: icon_kind, ui: *ui,
                                             cursor_offset: point(px(0.0), px(0.0)),
                                         };
-                                        div()
-                                            .id(("term-tab", idx))
+                                        metroterm_ui::create_tab_item(
+                                            ("term-tab", idx),
+                                            active,
+                                            to_hsla(ui.session_tab_active_bg),
+                                            to_hsla(ui.tab_bar_bg),
+                                        )
                                             .drag_over::<TerminalTabDrag>(move |style, drag, _, _| {
                                                 if drag.workspace == drag_workspace && drag.id != drop_highlight_id { style.border_b_2().border_color(drag_over_line) } else { style }
                                             })
@@ -182,12 +184,6 @@ impl Workbench {
                                             .min_w(px(160.0))
                                             .max_w(px(160.0))
                                             .flex_shrink_0()
-                                            .h_full()
-                                            .bg(if active {
-                                                to_hsla(ui.session_tab_active_bg)
-                                            } else {
-                                                to_hsla(ui.tab_bar_bg)
-                                            })
                                             .relative()
                                             .child(
                                                 div()
@@ -265,19 +261,15 @@ impl Workbench {
                                                 to_hsla(ui.icon_terminal_tab),
                                             ))
                                             .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .overflow_hidden()
-                                                    .text_ellipsis()
-                                                    .whitespace_nowrap()
-                                                    .text_size(metroterm_ui::ui_text_size(12.0))
-                                                    .text_color(if full_active {
-                                                        to_hsla(ui.ink)
-                                                    } else {
-                                                        to_hsla(ui.session_tab_ink)
-                                                    })
-                                                    .child(title),
+                                                metroterm_ui::create_tab_title(
+                                                    title,
+                                                    full_active,
+                                                    to_hsla(ui.ink),
+                                                    to_hsla(ui.session_tab_ink),
+                                                    metroterm_ui::ui_text_size(12.0),
+                                                )
+                                                .flex_1()
+                                                .min_w(px(0.0)),
                                             )
                                             .child(
                                                 div()
@@ -286,33 +278,24 @@ impl Workbench {
                                                     .rounded(px(3.0))
                                                     .bg(to_hsla(if tab.primary_view.read(cx).session.is_alive() { ui.accent_online } else { ui.muted })),
                                             )
-                                            .child(with_metro_tooltip(
-                                                div()
-                                                    .id(("term-tab-close", idx))
-                                                    .w(px(18.0))
-                                                    .h(px(18.0))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .hover(|s| s.bg(to_hsla(ui.hover)))
-                                                    .active(|s| s.bg(to_hsla(ui.active)))
-                                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                                        cx.stop_propagation()
-                                                    })
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            cx.stop_propagation();
-                                                            this.request_close_tabs(vec![close_id.clone()], window, cx);
-                                                        },
-                                                    ))
-                                                    .child(create_icon(
-                                                        IconName::Close,
-                                                        12.5,
-                                                        to_hsla(ui.muted),
-                                                    )),
-                                                tr("Close terminal tab (Ctrl+Shift+W)"),
-                                                ui,
-                                            ))
+                                            .child(
+                                                metroterm_ui::create_tab_close_button(
+                                                    ("term-tab-close", idx),
+                                                    tr("Close terminal tab (Ctrl+Shift+W)"),
+                                                    ui,
+                                                    18.0,
+                                                    12.5,
+                                                )
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                    cx.stop_propagation()
+                                                })
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        cx.stop_propagation();
+                                                        this.request_close_tabs(vec![close_id.clone()], window, cx);
+                                                    },
+                                                )),
+                                            )
                                     }),
                             ),
                     )

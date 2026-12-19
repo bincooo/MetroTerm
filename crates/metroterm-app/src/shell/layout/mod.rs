@@ -98,7 +98,31 @@ impl Workbench {
     }
 
     /// Resolves right-aligned popup rectangle `(left, width, top, opens_down)` anchored to a pane's `[⚙]` button.
-    #[allow(clippy::too_many_arguments)]
+        /// Fit a popup to a `Bounds` anchor inside the popover content area:
+    /// the `Bounds`-based convenience form of
+    /// [`Self::resolve_pane_settings_popup_rect`].
+    pub fn popup_rect_for_bounds(
+        b: Bounds<Pixels>,
+        content_left: f32,
+        content_top: f32,
+        menu_w: f32,
+        menu_h: f32,
+        win_w: f32,
+        win_h: f32,
+    ) -> (f32, f32, f32, bool) {
+        Self::resolve_pane_settings_popup_rect(
+            b.origin.x / px(1.0) - content_left,
+            b.origin.y / px(1.0) - content_top,
+            b.size.width / px(1.0),
+            b.size.height / px(1.0),
+            menu_w,
+            menu_h,
+            win_w,
+            win_h,
+        )
+    }
+
+#[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn resolve_pane_settings_popup_rect(
         btn_x: f32,

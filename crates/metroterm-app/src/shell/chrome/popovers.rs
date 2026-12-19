@@ -174,7 +174,7 @@ impl Workbench {
                     .copied(),
                 Some(px(164.0)),
                 popup_menu_height_at_scale(
-                    1 + DockPanelView::SWITCHER_VIEWS.len(),
+                    1 + self.panel_registry.switcher().len(),
                     1,
                     window.scale_factor(),
                 ),
@@ -192,6 +192,34 @@ impl Workbench {
                         point(
                             px(self.filer_row_context_pos.0),
                             px(self.filer_row_context_pos.1),
+                        ),
+                        size(px(1.0), px(1.0)),
+                    )),
+                    Some(px(FILER_MENU_WIDTH)),
+                    popup_menu_height_at_scale(rows.len(), separators, window.scale_factor()),
+                    0.0,
+                )
+            }
+            FloatingPopover::SessionListContext => (
+                Some(Bounds::new(
+                    point(
+                        px(self.session_list_context_pos.0),
+                        px(self.session_list_context_pos.1),
+                    ),
+                    size(px(1.0), px(1.0)),
+                )),
+                Some(px(220.0)),
+                popup_menu_height_at_scale(4, 1, window.scale_factor()),
+                0.0,
+            ),
+            FloatingPopover::FilerBlankContext => {
+                let rows = self.filer_more_menu_rows();
+                let separators = rows.iter().filter(|row| row.separator_before).count();
+                (
+                    Some(Bounds::new(
+                        point(
+                            px(self.filer_blank_context_pos.0),
+                            px(self.filer_blank_context_pos.1),
                         ),
                         size(px(1.0), px(1.0)),
                     )),
@@ -728,6 +756,48 @@ impl Workbench {
                                 ),
                         )
                     }
+                    FloatingPopover::SessionListContext => {
+                        let Some(target) = self.session_list_context_target.as_ref() else {
+                            return el;
+                        };
+                        if !self.tabs.iter().any(|tab| &tab.id == target) {
+                            return el;
+                        }
+                        let menu_w = 220.0_f32;
+                        let x = self.session_list_context_pos.0 - content_left;
+                        let y = self.session_list_context_pos.1 - content_top;
+                        let rows = session_list_context_rows();
+                        el.child(
+                            positioned_menu_panel("popover-session-list", ui, x, y, menu_w)
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                                .on_scroll(|_, _, cx| cx.stop_propagation())
+                                .children(rows.into_iter().map(
+                                    |(action, icon, label, hint, separator_before)| {
+                                        let row = tab_menu_row(
+                                            ("session-list-menu-item", action),
+                                            icon,
+                                            label,
+                                            hint,
+                                            true,
+                                            ui,
+                                        )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.handle_terminal_tab_context_action(
+                                                action, window, cx,
+                                            );
+                                        }));
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .when(separator_before, |el| {
+                                                el.child(create_menu_separator(ui))
+                                            })
+                                            .child(row)
+                                    },
+                                )),
+                        )
+                    }
                     FloatingPopover::TerminalTabContext => {
                         let Some(target) = self.terminal_context_target.as_ref() else {
                             return el;
@@ -753,46 +823,13 @@ impl Workbench {
                                 .on_scroll(|_, _, cx| cx.stop_propagation())
                                 .children(rows.into_iter().map(
                                     |(action, icon, label, hint, enabled)| {
-                                        let color =
-                                            if enabled { ui.ink } else { ui.stepper_disabled };
-                                        let muted = if enabled {
-                                            ui.muted
-                                        } else {
-                                            ui.stepper_disabled
-                                        };
-                                        let row = create_menu_row(
+                                        let row = tab_menu_row(
                                             ("terminal-tab-menu-item", action),
-                                            gpui::transparent_black(),
-                                        )
-                                        .pr(px(10.0))
-                                        .gap(px(8.0))
-                                        .when(enabled, |el| {
-                                            el.cursor_pointer()
-                                                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
-                                        })
-                                        .child(div().w(px(14.0)).flex_shrink_0().when_some(
                                             icon,
-                                            |el, icon| {
-                                                el.child(create_icon(icon, 14.0, to_hsla(muted)))
-                                            },
-                                        ))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .text_ellipsis()
-                                                .text_size(metroterm_ui::ui_text_size(12.0))
-                                                .text_color(to_hsla(color))
-                                                .child(tr(label)),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_size(metroterm_ui::ui_text_size(11.0))
-                                                .text_color(to_hsla(muted))
-                                                .child(hint),
+                                            label,
+                                            hint,
+                                            enabled,
+                                            ui,
                                         )
                                         .when(
                                             enabled,
@@ -830,16 +867,7 @@ impl Workbench {
                         );
                         let (left_x, _, top_y, opens_down) =
                             if let Some(b) = self.terminal_more_anchor {
-                                Self::resolve_pane_settings_popup_rect(
-                                    b.origin.x / px(1.0) - content_left,
-                                    b.origin.y / px(1.0) - content_top,
-                                    b.size.width / px(1.0),
-                                    b.size.height / px(1.0),
-                                    menu_w,
-                                    menu_h,
-                                    win_w,
-                                    win_h,
-                                )
+                                Self::popup_rect_for_bounds(b, content_left, content_top, menu_w, menu_h, win_w, win_h)
                             } else {
                                 (
                                     (geom.terminal_panel.right() - menu_w - 6.0).max(6.0),
@@ -997,34 +1025,13 @@ impl Workbench {
                                          separator_before,
                                          ..
                                      }| {
-                                        let row = create_menu_row(
+                                        let row = filer_context_row(
                                             ("filer-context-item", action),
-                                            gpui::transparent_black(),
-                                        )
-                                        .gap(px(8.0))
-                                        .when(enabled, |el| {
-                                            el.cursor_pointer()
-                                                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
-                                        })
-                                        .when(!enabled, |el| el.opacity(0.45))
-                                        .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .overflow_hidden()
-                                                .whitespace_nowrap()
-                                                .text_ellipsis()
-                                                .text_size(metroterm_ui::ui_text_size(11.5))
-                                                .text_color(to_hsla(ui.ink))
-                                                .child(tr(label)),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_size(metroterm_ui::ui_text_size(11.0))
-                                                .text_color(to_hsla(ui.muted))
-                                                .child(hint),
+                                            icon,
+                                            tr(label),
+                                            hint,
+                                            enabled,
+                                            ui,
                                         )
                                         .when(
                                             enabled,
@@ -1049,6 +1056,16 @@ impl Workbench {
                                 )),
                         )
                     }
+                    FloatingPopover::FilerBlankContext => el.child(self.render_filer_more_popover(
+                        geom,
+                        win_w,
+                        win_h,
+                        content_left,
+                        content_top,
+                        self.menu_anim_seq,
+                        window.scale_factor(),
+                        cx,
+                    )),
                     FloatingPopover::FilerMore => el.child(self.render_filer_more_popover(
                         geom,
                         win_w,
@@ -1069,16 +1086,7 @@ impl Workbench {
                             .get(&(zone, pane_idx))
                             .copied();
                         let (left_x, _, top_y, opens_down) = if let Some(b) = anchor {
-                            Self::resolve_pane_settings_popup_rect(
-                                b.origin.x / px(1.0) - content_left,
-                                b.origin.y / px(1.0) - content_top,
-                                b.size.width / px(1.0),
-                                b.size.height / px(1.0),
-                                menu_w,
-                                menu_h,
-                                win_w,
-                                win_h,
-                            )
+                            Self::popup_rect_for_bounds(b, content_left, content_top, menu_w, menu_h, win_w, win_h)
                         } else {
                             (
                                 (win_w - menu_w - 12.0).max(6.0),
@@ -1156,46 +1164,25 @@ impl Workbench {
                                 })
                                 .child(create_menu_separator(ui))
                                 .children(
-                                    DockPanelView::SWITCHER_VIEWS.into_iter().enumerate().map(
-                                        |(i, view)| {
+                                    self.panel_registry.switcher().into_iter().enumerate().map(
+                                        |(i, plugin)| {
+                                            let view = plugin.view();
                                             let checked = pane_tabs.contains(&view);
-                                            create_menu_row(
+                                            pane_switch_row(
                                                 ("pop-pane-view", i),
-                                                gpui::transparent_black(),
+                                                checked,
+                                                self.panel_registry.label(view).into(),
+                                                ui,
                                             )
                                             .pr(px(10.0))
-                                            .hover(|s| s.bg(to_hsla(ui.menu_hover)))
-                                            .cursor_pointer()
                                             .flex()
                                             .items_center()
-                                            .gap(px(8.0))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.close_popovers();
-                                                this.select_dock_view(zone, pane_idx, view);
-                                                cx.notify();
-                                            }))
-                                            .child(
-                                                div()
-                                                    .w(px(14.0))
-                                                    .h(px(14.0))
-                                                    .flex_shrink_0()
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .when(checked, |slot| {
-                                                        slot.child(
-                                                            div()
-                                                                .w(px(6.0))
-                                                                .h(px(6.0))
-                                                                .bg(to_hsla(ui.menu_check)),
-                                                        )
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(metroterm_ui::ui_text_size(11.5))
-                                                    .text_color(to_hsla(ui.ink))
-                                                    .child(tr_legacy(view.label_zh())),
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.close_popovers();
+                                                    this.select_dock_view(zone, pane_idx, view);
+                                                    cx.notify();
+                                                }),
                                             )
                                         },
                                     ),
@@ -1475,8 +1462,10 @@ pub(in crate::shell) fn is_context_popup(kind: FloatingPopover) -> bool {
         kind,
         FloatingPopover::ExplorerContext
             | FloatingPopover::TerminalTabContext
+            | FloatingPopover::SessionListContext
             | FloatingPopover::TerminalTextContext
             | FloatingPopover::FilerRowContext
+            | FloatingPopover::FilerBlankContext
             | FloatingPopover::MonitorProcessContext
             | FloatingPopover::WindowMenu(_)
     )

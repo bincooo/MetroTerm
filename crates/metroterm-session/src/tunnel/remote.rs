@@ -19,7 +19,7 @@ struct Route {
     sender: async_channel::Sender<ForwardChannel>,
 }
 #[derive(Default)]
-pub(crate) struct Registry {
+pub struct Registry {
     routes: Mutex<HashMap<u16, Route>>,
     poisoned: Mutex<HashSet<u16>>,
     next: std::sync::atomic::AtomicU64,
@@ -61,7 +61,7 @@ impl Registry {
     fn poison(&self, port: u16) {
         self.poisoned.lock().insert(port);
     }
-    pub(crate) fn deliver(&self, address: &str, port: u32, channel: ForwardChannel) -> bool {
+    pub fn deliver(&self, address: &str, port: u32, channel: ForwardChannel) -> bool {
         // We request exactly IPv4 loopback, and never dispatch an unrelated channel.
         if address != "127.0.0.1" || port > u16::MAX as u32 {
             return false;

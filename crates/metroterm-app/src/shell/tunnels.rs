@@ -14,16 +14,7 @@ pub(in crate::shell) enum Kind {
     Remote,
     Dynamic,
 }
-impl Kind {
-    #[allow(dead_code)]
-    fn label(self) -> &'static str {
-        match self {
-            Self::Local => "Local",
-            Self::Remote => "Remote",
-            Self::Dynamic => "Dynamic",
-        }
-    }
-}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::shell) struct Config {
     id: String,

@@ -1,10 +1,7 @@
 //! Terminal rendering kernel ported from tty7.
 
-use std::sync::Arc;
-
-use gpui::{Bounds, Font, Hsla, Pixels, RenderImage, Rgba};
+use gpui::{Font, Hsla, Pixels, Rgba};
 use metroterm_vt::SharedTerm;
-use metroterm_vt::media::VtImageLayer;
 
 use self::cell::{CursorStyle, RowOverlay};
 use self::colors::PaintColors;
@@ -30,7 +27,7 @@ pub struct GhostGlyphs {
 /// Everything one frame of the ported renderer needs.
 ///
 /// Built once per frame by `TerminalView::render_frame` and consumed by
-/// [`element::TerminalElement`]. `overlays` carries selection, search and
+/// `element::TerminalElement`. `overlays` carries selection, search and
 /// keyword colouring so the painter does not depend on the view's snapshot
 /// internals.
 pub struct RenderFrame {
@@ -67,11 +64,14 @@ pub struct RenderFrame {
     /// Viewport rows highlighted as the picked line, if any.
     pub picked_rows: Option<(usize, usize)>,
     pub picked_row_bg: Hsla,
-    /// Placed images for this frame, with the layer they belong to. The
-    /// element fills these once it knows the laid-out [`element::CellGeom`]
-    /// (image placement is geometry-dependent) and paints each layer at the
-    /// same point in the pass as the legacy canvas.
-    pub images: Vec<(VtImageLayer, Bounds<Pixels>, Arc<RenderImage>)>,
+    /// Placed images for this frame, with the layer they belong to. Each entry
+    /// is `(layer, destination, texture_rect, texture)`: `destination` is the
+    /// on-screen rectangle, while `texture_rect` is the rectangle the whole
+    /// texture would occupy (letting a placement show only a cropped `source_*`
+    /// region of a shared texture, as Unicode placeholders do). The element
+    /// fills these once it knows the laid-out [`element::CellGeom`] and paints
+    /// each layer at the same point in the pass as the legacy canvas.
+    pub images: Vec<images::ImagePlacement>,
     /// Inline ghost suggestion painted after the typed prompt input line.
     pub ghost: Option<GhostGlyphs>,
 }

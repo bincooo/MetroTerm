@@ -384,30 +384,30 @@ impl SshConnection {
         self.authenticated = matches!(result, client::KeyboardInteractiveAuthResponse::Success);
         Ok(result)
     }
-    pub(crate) fn remote_registry(&self) -> Arc<crate::tunnel::remote::Registry> {
+    pub fn remote_registry(&self) -> Arc<crate::tunnel::remote::Registry> {
         self.remote_forwards.clone()
     }
-    pub(crate) async fn request_remote_forward(&self, port: u16) -> Result<()> {
+    pub async fn request_remote_forward(&self, port: u16) -> Result<()> {
         if !self.authenticated {
             bail!("SSH authentication has not completed");
         }
         self.handle.tcpip_forward("127.0.0.1", port.into()).await?;
         Ok(())
     }
-    pub(crate) async fn cancel_remote_forward(&self, port: u16) -> Result<()> {
+    pub async fn cancel_remote_forward(&self, port: u16) -> Result<()> {
         self.handle
             .cancel_tcpip_forward("127.0.0.1", port.into())
             .await?;
         Ok(())
     }
-    pub(crate) async fn open_session_channel(&self) -> Result<Channel<client::Msg>> {
+    pub async fn open_session_channel(&self) -> Result<Channel<client::Msg>> {
         if !self.authenticated {
             bail!("SSH authentication has not completed");
         }
         Ok(self.handle.channel_open_session().await?)
     }
 
-    pub(crate) async fn open_direct_tcpip(
+    pub async fn open_direct_tcpip(
         &self,
         host: &str,
         port: u16,
@@ -472,7 +472,14 @@ impl SshConnection {
         remote::parse_probe(&output)
     }
 
-    pub async fn open_pty(&self, cols: u32, rows: u32, width: u32, height: u32) -> Result<SshPty> {
+    pub async fn open_pty(
+        &self,
+        term: &str,
+        cols: u32,
+        rows: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<SshPty> {
         // Open the real session channel and request the PTY before probing.
         // The probe needs a channel of its own, and a server with a small
         // MaxSessions (or a pooled connection whose slots other panes already
@@ -484,7 +491,7 @@ impl SshConnection {
         let mut guard = PendingChannel(Some(channel));
         let channel = guard.0.as_mut().expect("pending SSH channel");
         channel
-            .request_pty(true, "xterm-256color", cols, rows, width, height, &[])
+            .request_pty(true, term, cols, rows, width, height, &[])
             .await?;
         let mut pending = VecDeque::new();
         wait_success(channel, &mut pending)

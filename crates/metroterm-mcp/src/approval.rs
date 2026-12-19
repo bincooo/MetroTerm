@@ -9,27 +9,6 @@ pub struct Approvals {
     queue: mpsc::Sender<ApprovalPrompt>,
 }
 
-/// Metadata shown to the user must describe the exact action and target. The actual immutable
-/// operation remains with the requester and must be revalidated after approval.
-pub struct ApprovalPrompt {
-    pub action: String,
-    pub target: String,
-    deadline: Instant,
-    answer: oneshot::Sender<bool>,
-}
-impl ApprovalPrompt {
-    #[must_use]
-    pub fn is_live(&self) -> bool {
-        Instant::now() < self.deadline && !self.answer.is_closed()
-    }
-    /// Reject stale prompts; the one-shot capability is consumed for either decision.
-    pub fn decide(self, accepted: bool) -> bool {
-        if !self.is_live() {
-            return false;
-        }
-        self.answer.send(accepted).is_ok()
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalError {
     Invalid,
@@ -81,6 +60,30 @@ impl Approvals {
             Ok(Err(_)) => Err(ApprovalError::Unavailable),
             Err(_) => Err(ApprovalError::TimedOut),
         }
+    }
+}
+
+/// Metadata shown to the user must describe the exact action and target. The actual immutable
+/// operation remains with the requester and must be revalidated after approval.
+pub struct ApprovalPrompt {
+    pub action: String,
+    pub target: String,
+    deadline: Instant,
+    answer: oneshot::Sender<bool>,
+}
+
+
+impl ApprovalPrompt {
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        Instant::now() < self.deadline && !self.answer.is_closed()
+    }
+    /// Reject stale prompts; the one-shot capability is consumed for either decision.
+    pub fn decide(self, accepted: bool) -> bool {
+        if !self.is_live() {
+            return false;
+        }
+        self.answer.send(accepted).is_ok()
     }
 }
 

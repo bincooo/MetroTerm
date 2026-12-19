@@ -53,6 +53,7 @@ impl MetroDialogWindow {
             log_folder_choosing: false,
             session_popup: None,
             session_shell_bounds: Rc::new(Cell::new(None)),
+            session_term_bounds: Rc::new(Cell::new(None)),
             session_folder_bounds: Rc::new(Cell::new(None)),
             session_local_shell,
             session_remote_host,
@@ -191,6 +192,7 @@ impl MetroDialogWindow {
         let anchor = match kind {
             DialogSelectPopup::Folder => self.session_folder_bounds.get(),
             DialogSelectPopup::Shell => self.session_shell_bounds.get(),
+            DialogSelectPopup::Term => self.session_term_bounds.get(),
             DialogSelectPopup::LogLevel => self.log_select_bounds.get(),
             DialogSelectPopup::AgentSound => self.agent_sound_select_bounds.get(),
             DialogSelectPopup::TunnelSession => self.tunnel_session_select_bounds.get(),
@@ -288,6 +290,7 @@ impl MetroDialogWindow {
                 && match kind {
                     DialogSelectPopup::Folder => dlg.session_popup == Some(SessionPopup::Folder),
                     DialogSelectPopup::Shell => dlg.session_popup == Some(SessionPopup::Shell),
+                    DialogSelectPopup::Term => dlg.session_popup == Some(SessionPopup::Term),
                     DialogSelectPopup::LogLevel => wb.log_level_open,
                     DialogSelectPopup::AgentSound => dlg.agent_sound_select_open,
                     DialogSelectPopup::TunnelSession => dlg.tunnel_session_select_open,
@@ -895,24 +898,8 @@ impl MetroDialogWindow {
         let dn_hovered = hover_part == Some(StepperHoverPart::Down) && !at_min;
 
         let dark = self.workbench.read(cx).layout.theme_mode == MetroThemeMode::Dark;
-        let line_col = to_hsla(if dark {
-            ui.control_line
-        } else {
-            ui.sender_field_line
-        });
-        let focus_col = to_hsla(ui.control_focus);
-        let bg_col = to_hsla(if is_focused || box_hovered {
-            ui.control_hover
-        } else {
-            ui.control_bg
-        });
-        let hover_bg = to_hsla(ui.control_hover);
-        let btn_hover_bg = to_hsla(if dark {
-            ui.menu_hover
-        } else {
-            ui.stepper_hover_bg
-        });
-        let text_col = to_hsla(if dark { ui.control_text } else { ui.ink });
+        let (line_col, focus_col, bg_col, hover_bg, btn_hover_bg, text_col) =
+            Workbench::stepper_base_colors(dark, is_focused, box_hovered, ui);
 
         let up_col = to_hsla(if dark {
             if at_max {
@@ -1515,6 +1502,14 @@ impl Render for MetroDialogWindow {
                                 bounds
                             })
                         }
+                        Some(SessionPopup::Term) => {
+                            this.session_term_bounds.get().map(|mut bounds| {
+                                let button_width = px(32.0).min(bounds.size.width);
+                                bounds.origin.x += bounds.size.width - button_width;
+                                bounds.size.width = button_width;
+                                bounds
+                            })
+                        }
                         None => this
                             .log_select_bounds
                             .get()
@@ -1657,26 +1652,7 @@ impl Render for MetroDialogWindow {
             });
         // Unpadded window root so the resize handle layer's corners cover the
         // transparent shadow margin, not just the inset panel.
-        div()
-            .relative()
-            .size_full()
-            .child(
-                div()
-                    .size_full()
-                    .bg(gpui::transparent_black())
-                    .pl(px(left))
-                    .pr(px(right))
-                    .pt(px(top))
-                    .pb(px(bottom))
-                    .child(
-                        div()
-                            .size_full()
-                            .when(left + right + top + bottom > 0.0, |el| {
-                                el.shadow(Workbench::window_shadows(&ui))
-                            })
-                            .child(content),
-                    ),
-            )
+        Workbench::window_root_with_inset(content, left, right, top, bottom, &ui)
             .children(resize_handles)
     }
 }

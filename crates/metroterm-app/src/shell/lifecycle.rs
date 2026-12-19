@@ -252,7 +252,7 @@ impl Workbench {
             .filter(|v| !v.is_empty())
             .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir)
-            .join(".metrotermGpu");
+            .join(".metroterm");
         // The `settings.json` `log` section wins over the legacy `log-settings.json`.
         let log_section = Self::read_settings_file()
             .ok()
@@ -289,6 +289,13 @@ impl Workbench {
             tabs: Vec::new(),
             active_tab_idx: 0,
             dock_panes: DockWorkspacePanes::default(),
+            panel_registry: {
+                // Builtin panels plus the demo extension panel: adding a
+                // panel is one `PanelPlugin` impl plus one `register` call.
+                let mut registry = PanelRegistry::builtins();
+                registry.register(Box::new(SystemInfoPanel));
+                registry
+            },
             monitor_interval_secs: 2,
             monitor_next_at: None,
             monitor_window_visible: false,
@@ -297,6 +304,7 @@ impl Workbench {
             palette_query: String::new(),
             draft_session_name: String::new(),
             draft_session_host: String::new(),
+            draft_session_term: String::new(),
             draft_session_user: std::env::var("USER").unwrap_or_default(),
             draft_ssh_jumps: Vec::new(),
             editing_jump_index: None,
@@ -499,6 +507,9 @@ impl Workbench {
             terminal_more_anchor: None,
             terminal_more_target: None,
             terminal_context_target: None,
+            session_list_context_target: None,
+            session_list_context_pos: (0.0, 0.0),
+            filer_blank_context_pos: (0.0, 0.0),
             terminal_context_pos: (0.0, 0.0),
             tmux_prefix: ShortcutPrefix::default(),
             tmux_resize_repeat: None,
@@ -551,9 +562,8 @@ impl Workbench {
             Err(e) => {
                 workbench.lock_view = Some(LockView::Locked);
                 workbench.lock_broken = true;
-                workbench.lock_error = format!(
-                    "锁屏配置无法读取：{e}。请退出应用并检查 ~/.metrotermGpu/settings.json。"
-                );
+                workbench.lock_error =
+                    format!("锁屏配置无法读取：{e}。请退出应用并检查 ~/.metroterm/settings.json。");
             }
         }
         match mcp_control::load_config() {
@@ -584,7 +594,7 @@ impl Workbench {
     pub(in crate::shell) fn config_dir() -> Option<std::path::PathBuf> {
         std::env::var_os("HOME")
             .filter(|v| !v.is_empty())
-            .map(|home| std::path::PathBuf::from(home).join(".metrotermGpu"))
+            .map(|home| std::path::PathBuf::from(home).join(".metroterm"))
     }
 
     pub(in crate::shell) fn lock_path() -> Result<std::path::PathBuf, String> {
@@ -860,29 +870,31 @@ impl Workbench {
             recent_profile_ids: self.recent_profile_ids.clone(),
             windows,
             main_window_size: self.main_window_size,
-            focus_options: self.focus_options.clone(),
-            font_ligatures: self.font_ligatures,
-            ui_font: self.ui_font.clone(),
-            ui_font_size: self.ui_font_size,
-            terminal_font: self.terminal_font.clone(),
-            terminal_scheme_path: self.terminal_scheme_path.clone(),
-            bold_text: self.bold_text,
-            cursor_blink: self.cursor_blink,
-            cursor_style: self.cursor_style,
-            scrollback_lines: self.scrollback_lines,
-            background_opacity: self.background_opacity,
-            window_opacity: self.window_opacity,
-            agent_sound: self.agent_sound,
-            agent_sound_choice: self.agent_sound_choice,
-            language: self.language,
-            native_titlebar: self.native_titlebar,
-            global_proxy: self.global_proxy.clone(),
-            global_proxy_username: self.global_proxy_username.clone(),
-            global_proxy_credential_id: self.global_proxy_credential_id.clone(),
-            default_session: self.default_session.clone(),
-            default_ssh_port: Some(self.default_ssh_port),
-            default_shell: Some(self.default_shell.clone()),
             tunnels: self.tunnels.saved(),
+            settings: PersistedSettings {
+                focus_options: self.focus_options.clone(),
+                font_ligatures: self.font_ligatures,
+                ui_font: self.ui_font.clone(),
+                ui_font_size: self.ui_font_size,
+                terminal_font: self.terminal_font.clone(),
+                terminal_scheme_path: self.terminal_scheme_path.clone(),
+                bold_text: self.bold_text,
+                cursor_blink: self.cursor_blink,
+                cursor_style: self.cursor_style,
+                scrollback_lines: self.scrollback_lines,
+                background_opacity: self.background_opacity,
+                window_opacity: self.window_opacity,
+                agent_sound: self.agent_sound,
+                agent_sound_choice: self.agent_sound_choice,
+                language: self.language,
+                native_titlebar: self.native_titlebar,
+                global_proxy: self.global_proxy.clone(),
+                global_proxy_username: self.global_proxy_username.clone(),
+                global_proxy_credential_id: self.global_proxy_credential_id.clone(),
+                default_session: self.default_session.clone(),
+                default_ssh_port: Some(self.default_ssh_port),
+                default_shell: Some(self.default_shell.clone()),
+            },
         };
         // Split the combined document into sessions.json + settings.json; the
         // settings file carries the migrated lock/mcp/log sections.
@@ -1078,14 +1090,14 @@ impl Workbench {
         Self::read_terminal_scheme(path).ok().flatten()
     }
 
-    /// Write the built-in palettes into `.metrotermGpu/themes/` at startup so
+    /// Write the built-in palettes into `.metroterm/themes/` at startup so
     /// saved scheme paths and external tools can resolve them. Existing files
     /// are never overwritten.
     pub(crate) fn generate_builtin_terminal_themes() {
         let Some(home) = dirs::home_dir() else {
             return;
         };
-        Self::generate_builtin_terminal_themes_in(&home.join(".metrotermGpu").join("themes"));
+        Self::generate_builtin_terminal_themes_in(&home.join(".metroterm").join("themes"));
     }
 
     fn generate_builtin_terminal_themes_in(base: &std::path::Path) {
@@ -1211,7 +1223,7 @@ impl Workbench {
         };
         self.language = settings.language;
         self.native_titlebar = settings.native_titlebar;
-        self.global_proxy = settings.global_proxy;
+        self.global_proxy = settings.global_proxy.clone();
         self.global_proxy_username = settings.global_proxy_username.clone();
         // Preserve malformed references so credential lookup fails closed rather than
         // silently changing to the legacy per-connection password prompt.
@@ -1331,7 +1343,19 @@ impl Workbench {
         }
         // The draft must reflect the restored active workspace and global preferences,
         // not the initial theme, font size, language, or titlebar defaults.
-        self.preferences_draft = PreferencesDraft {
+        self.preferences_draft = self.preferences_draft_from(false);
+        self.status_message = "已恢复工作区布局；终端已重新启动".into();
+        true
+    }
+
+    /// Snapshot the global preferences into a settings draft. With
+    /// `filter_builtin_scheme`, a builtin terminal-theme path collapses to
+    /// the empty (default) path.
+    pub(in crate::shell) fn preferences_draft_from(
+        &self,
+        filter_builtin_scheme: bool,
+    ) -> PreferencesDraft {
+        PreferencesDraft {
             mcp: self.mcp.config.clone(),
             lock_skip_prompt: self.lock_settings.skip_prompt,
             lock_idle_minutes: self.lock_settings.idle_minutes,
@@ -1346,15 +1370,22 @@ impl Workbench {
             font_size_px: self.layout.font_size_px,
             ligatures: self.font_ligatures,
             terminal_font: self.terminal_font.clone(),
-            terminal_scheme_path: self.terminal_scheme_path.clone().unwrap_or_default(),
+            terminal_scheme_path: self
+                .terminal_scheme_path
+                .clone()
+                .filter(|path| {
+                    !filter_builtin_scheme
+                        || !crate::shell::settings::appearance::is_builtin_terminal_theme_path(
+                            std::path::Path::new(path),
+                        )
+                })
+                .unwrap_or_default(),
             bold_text: self.bold_text,
             cursor_blink: self.cursor_blink,
             cursor_style: self.cursor_style,
             scrollback_lines: self.scrollback_lines,
             background_opacity: self.background_opacity,
-        };
-        self.status_message = "已恢复工作区布局；终端已重新启动".into();
-        true
+        }
     }
 
     pub(in crate::shell) fn take_workspace(&mut self) -> WorkspaceState {

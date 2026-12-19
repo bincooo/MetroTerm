@@ -1,8 +1,10 @@
-use super::*;
-
 /// Fixed slot after each column label so a sort chevron appearing or
-/// disappearing never shifts the title.
+/// disappearing never shifts the title. The shared table cell renders the
+/// slot; tests pin the width.
+#[allow(dead_code)]
 pub(in crate::shell) const MONITOR_SORT_SLOT_PX: f32 = 14.0;
+
+use super::*;
 
 /// Small muted caption used by the monitor stat and process title rows.
 fn monitor_stat_text(ui: &UiTokens, text: String) -> gpui::Div {
@@ -735,97 +737,64 @@ impl Workbench {
             )
     }
 
-    /// Column header for the process table. Column widths are fixed
-    /// (`PROCESS_COLUMN_WIDTHS`); the Name column takes the remaining width.
+    /// Column specs shared by the process table header and rows. Column widths
+    /// are fixed (`PROCESS_COLUMN_WIDTHS`); Name takes the remaining width.
+    fn monitor_process_columns(sort_memory: bool) -> [metroterm_ui::MetroTableColumn; 5] {
+        let widths = metroterm_monitor::PROCESS_COLUMN_WIDTHS;
+        let cpu = metroterm_ui::MetroTableColumn::fixed("CPU", widths[2])
+            .right_aligned()
+            .sortable();
+        let mem = metroterm_ui::MetroTableColumn::fixed(tr("Memory"), widths[3])
+            .right_aligned()
+            .sortable();
+        [
+            metroterm_ui::MetroTableColumn::fixed("PID", widths[0]),
+            metroterm_ui::MetroTableColumn::flex(tr("Name"), 40.0),
+            metroterm_ui::MetroTableColumn::fixed(tr("User"), widths[1]),
+            if sort_memory {
+                cpu
+            } else {
+                cpu.sorted(false)
+            },
+            if sort_memory {
+                mem.sorted(false)
+            } else {
+                mem
+            },
+        ]
+    }
+
+    /// Column header for the process table.
     pub(in crate::shell) fn monitor_process_header(
         &self,
         ui: &UiTokens,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> gpui::Stateful<gpui::Div> {
         let sort_memory = self.monitor_sort_memory;
-        let header_cell = |col_idx: usize, label: String, right_align: bool, sortable: bool| {
-            let width = metroterm_monitor::PROCESS_COLUMN_WIDTHS[col_idx];
-            let sorted = match col_idx {
-                2 => sortable && !sort_memory,
-                3 => sortable && sort_memory,
-                _ => false,
-            };
-            let make_slot = || {
-                div()
-                    .flex_shrink_0()
-                    .w(px(MONITOR_SORT_SLOT_PX))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .when(sorted, |el| {
-                        el.child(create_icon(
-                            IconName::ChevronDown,
-                            12.0,
-                            to_hsla(ui.filer_head_ink).opacity(0.68),
-                        ))
-                    })
-            };
-            let label_el = div()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_color(if sorted {
-                    to_hsla(ui.ink)
-                } else {
-                    to_hsla(ui.filer_head_ink)
-                })
-                .child(label);
-            let cell = div()
-                .id(("monitor-col", col_idx))
-                .relative()
-                .w(px(width))
-                .h_full()
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(2.0))
-                .when(right_align, |el| el.justify_end())
-                .when(!right_align, |el| el.justify_between())
-                .when(sortable, |el| {
-                    el.cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.monitor_sort_memory = col_idx == 3;
-                            cx.notify();
-                        }))
-                });
-            // `Div` is not `Clone`, so each branch builds its own slot and takes
-            // the label by move. Name takes whatever is left, so the fixed
-            // columns end here.
-            if right_align {
-                cell.child(make_slot()).child(label_el)
-            } else {
-                cell.child(label_el).child(make_slot())
-            }
-        };
-        div()
+        let columns = Self::monitor_process_columns(sort_memory);
+        metroterm_ui::create_table_header("monitor-process-header", ui)
             .h(px(24.0))
-            .w_full()
-            .flex_shrink_0()
             .px(px(6.0))
-            .flex()
-            .items_center()
             .gap(px(4.0))
-            .border_b_1()
-            .border_color(to_hsla(ui.line_soft))
             .text_size(metroterm_ui::ui_text_size(11.0))
             .text_color(to_hsla(ui.muted))
-            .child(header_cell(0, "PID".to_owned(), false, false))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(40.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(tr("Name")),
-            )
-            .child(header_cell(1, tr("User").to_owned(), false, false))
-            .child(header_cell(2, "CPU".to_owned(), true, true))
-            .child(header_cell(3, tr("Memory").to_owned(), true, true))
+            .children(columns.into_iter().enumerate().map(|(i, column)| {
+                let sortable = column.sortable;
+                metroterm_ui::create_table_header_cell(
+                    ("monitor-col", i),
+                    &column,
+                    ui,
+                    metroterm_ui::ui_text_size(11.0),
+                    true,
+                    2.0,
+                )
+                .when(sortable, |el| {
+                    el.on_click(cx.listener(move |this, _, _, cx| {
+                        this.monitor_sort_memory = i == 4;
+                        cx.notify();
+                    }))
+                })
+            }))
     }
 
     /// Process block: title row, optional search, fixed header, scrolling rows.
@@ -844,7 +813,6 @@ impl Workbench {
         let visible_count = processes.len();
         let search_active = self.active_input == ActiveTextInput::MonitorSearch;
         let stat_text = |s: String| monitor_stat_text(ui, s);
-        let widths = metroterm_monitor::PROCESS_COLUMN_WIDTHS;
         div()
             .flex_shrink_0()
             .w_full()
@@ -1086,17 +1054,7 @@ impl Workbench {
                             start_ticks: p.start_ticks,
                             name: p.name.clone(),
                         };
-                        div()
-                            .id(("proc-row", pid as usize))
-                            .h(px(23.0))
-                            // Rows sit directly under a height-bounded
-                            // scroller; without this they shrink to fit it
-                            // and the content never overflows, so the wheel
-                            // has nothing to scroll.
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
+                        metroterm_ui::create_table_row(("proc-row", pid as usize), 23.0, 4.0)
                             .text_size(metroterm_ui::ui_text_size(11.0))
                             .bg(if selected {
                                 to_hsla(ui.active)
@@ -1132,55 +1090,48 @@ impl Workbench {
                                 }),
                             )
                             .child(
-                                div()
-                                    .w(px(widths[0]))
-                                    .flex_shrink_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_color(to_hsla(ui.muted))
-                                    .child(pid.to_string()),
+                                metroterm_ui::create_table_cell(
+                                    &Self::monitor_process_columns(false)[0],
+                                    metroterm_ui::ui_text_size(11.0),
+                                )
+                                .text_color(to_hsla(ui.muted))
+                                .child(pid.to_string()),
                             )
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(40.0))
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_color(to_hsla(ui.ink))
-                                    .child(p.name.clone()),
+                                metroterm_ui::create_table_cell(
+                                    &Self::monitor_process_columns(false)[1],
+                                    metroterm_ui::ui_text_size(11.0),
+                                )
+                                .text_color(to_hsla(ui.ink))
+                                .child(p.name.clone()),
                             )
                             .child(
-                                div()
-                                    .w(px(widths[1]))
-                                    .flex_shrink_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_color(to_hsla(ui.muted))
-                                    .child(p.user.clone()),
+                                metroterm_ui::create_table_cell(
+                                    &Self::monitor_process_columns(false)[2],
+                                    metroterm_ui::ui_text_size(11.0),
+                                )
+                                .text_color(to_hsla(ui.muted))
+                                .child(p.user.clone()),
                             )
                             .child(
-                                div()
-                                    .w(px(widths[2]))
-                                    .flex_shrink_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_right()
-                                    .text_color(to_hsla(if p.cpu_percent >= 50.0 {
-                                        ui.mon_hot
-                                    } else {
-                                        ui.ink
-                                    }))
-                                    .child(format!("{:.1}", p.cpu_percent)),
+                                metroterm_ui::create_table_cell(
+                                    &Self::monitor_process_columns(false)[3],
+                                    metroterm_ui::ui_text_size(11.0),
+                                )
+                                .text_color(to_hsla(if p.cpu_percent >= 50.0 {
+                                    ui.mon_hot
+                                } else {
+                                    ui.ink
+                                }))
+                                .child(format!("{:.1}", p.cpu_percent)),
                             )
                             .child(
-                                div()
-                                    .w(px(widths[3]))
-                                    .flex_shrink_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_right()
-                                    .text_color(to_hsla(ui.ink))
-                                    .child(Self::monitor_format_bytes(p.rss_bytes as f64)),
+                                metroterm_ui::create_table_cell(
+                                    &Self::monitor_process_columns(false)[4],
+                                    metroterm_ui::ui_text_size(11.0),
+                                )
+                                .text_color(to_hsla(ui.ink))
+                                .child(Self::monitor_format_bytes(p.rss_bytes as f64)),
                             )
                     })),
             )

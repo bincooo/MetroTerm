@@ -4,6 +4,43 @@ use russh::{Channel, ChannelId, Pty, server};
 use std::sync::Arc;
 use std::time::Duration;
 
+use metroterm_session::{CredentialNotice, SessionPasswordPrompt, TerminalSessionHandle};
+
+fn mfa_deadline() -> std::time::Instant {
+    std::time::Instant::now() + Duration::from_secs(20)
+}
+
+fn wait_prompt(
+    session: &TerminalSessionHandle,
+    slot: &mut Option<SessionPasswordPrompt>,
+    deadline: std::time::Instant,
+) {
+    loop {
+        *slot = session.ssh_password_prompts().try_recv().ok();
+        if slot.is_some() {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "timeout");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn cred_test_round(
+    session: &TerminalSessionHandle,
+    slot: &mut Option<SessionPasswordPrompt>,
+    deadline: std::time::Instant,
+) {
+    if std::env::var("METROTERM_CRED_TEST").as_deref() == Ok("1") {
+        assert!(session.use_stored_ssh_password(slot.take().unwrap()));
+        wait_prompt(session, slot, deadline);
+        assert_eq!(
+            slot.as_ref().unwrap().notice,
+            Some(CredentialNotice::NotFound)
+        );
+    }
+}
+
+
 struct TestServer {
     round: usize,
 }
@@ -215,7 +252,7 @@ async fn password_retry_multiround_otp_and_early_channel_data() {
             .await
             .unwrap()
     );
-    let mut pty = client.open_pty(80, 24, 800, 480).await.unwrap();
+    let mut pty = client.open_pty("xterm-256color", 80, 24, 800, 480).await.unwrap();
     let mut early = Vec::new();
     for _ in 0..2 {
         if let Some(russh::ChannelMsg::Data { data }) = pty.wait().await {
@@ -235,7 +272,7 @@ async fn password_retry_multiround_otp_and_early_channel_data() {
     assert!(
         matches!(partial, russh::client::AuthResult::Failure { partial_success: true, ref remaining_methods } if remaining_methods.contains(&russh::MethodKind::KeyboardInteractive))
     );
-    assert!(mfa.open_pty(80, 24, 800, 480).await.is_err());
+    assert!(mfa.open_pty("xterm-256color", 80, 24, 800, 480).await.is_err());
     assert!(matches!(
         mfa.keyboard_start("mfa").await.unwrap(),
         russh::client::KeyboardInteractiveAuthResponse::InfoRequest { .. }
@@ -263,7 +300,7 @@ async fn password_retry_multiround_otp_and_early_channel_data() {
             ..
         }
     ));
-    assert!(key_mfa.open_pty(80, 24, 800, 480).await.is_err());
+    assert!(key_mfa.open_pty("xterm-256color", 80, 24, 800, 480).await.is_err());
     assert!(matches!(
         key_mfa.keyboard_start("mfa-key").await.unwrap(),
         russh::client::KeyboardInteractiveAuthResponse::InfoRequest { .. }
@@ -287,7 +324,7 @@ async fn password_retry_multiround_otp_and_early_channel_data() {
             ..
         }
     ));
-    assert!(agent_mfa.open_pty(80, 24, 800, 480).await.is_err());
+    assert!(agent_mfa.open_pty("xterm-256color", 80, 24, 800, 480).await.is_err());
     assert!(matches!(
         agent_mfa.keyboard_start("mfa-key").await.unwrap(),
         russh::client::KeyboardInteractiveAuthResponse::InfoRequest { .. }
@@ -326,7 +363,7 @@ async fn password_retry_multiround_otp_and_early_channel_data() {
         otp.keyboard_respond(vec!["123456".into()]).await.unwrap(),
         russh::client::KeyboardInteractiveAuthResponse::Success
     ));
-    let mut otp_pty = otp.open_pty(80, 24, 800, 480).await.unwrap();
+    let mut otp_pty = otp.open_pty("xterm-256color", 80, 24, 800, 480).await.unwrap();
     assert!(matches!(
         otp_pty.wait().await,
         Some(russh::ChannelMsg::Data { .. })
@@ -436,7 +473,7 @@ fn desktop_password_session_child() {
     let deadline = Instant::now() + Duration::from_secs(20);
     let wait = |condition: &mut dyn FnMut() -> bool| {
         while !condition() {
-            assert!(Instant::now() < deadline, "timeout");
+            assert!(std::time::Instant::now() < deadline, "timeout");
             std::thread::sleep(Duration::from_millis(10));
         }
     };
@@ -447,16 +484,10 @@ fn desktop_password_session_child() {
     });
     assert!(session.answer_ssh_prompt(key.unwrap(), true));
     let mut password = None;
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     if std::env::var("METROTERM_CRED_TEST").as_deref() == Ok("unavailable") {
         assert!(session.use_stored_ssh_password(password.take().unwrap()));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert_eq!(
             password.as_ref().unwrap().notice,
             Some(CredentialNotice::Unavailable)
@@ -486,10 +517,7 @@ fn desktop_password_session_child() {
     }
     if std::env::var("METROTERM_CRED_TEST").as_deref() == Ok("1") {
         assert!(session.use_stored_ssh_password(password.take().unwrap()));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert_eq!(
             password.as_ref().unwrap().notice,
             Some(CredentialNotice::NotFound)
@@ -498,15 +526,9 @@ fn desktop_password_session_child() {
             password.take().unwrap(),
             Zeroizing::new("wrong".into())
         ));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert!(session.use_stored_ssh_password(password.take().unwrap()));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert_eq!(
             password.as_ref().unwrap().notice,
             Some(CredentialNotice::NotFound)
@@ -522,33 +544,21 @@ fn desktop_password_session_child() {
         session.disconnect();
         wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
         session.reconnect();
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert!(session.use_stored_ssh_password(password.take().unwrap()));
         wait(&mut || session.is_alive());
         session.disconnect();
         wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
         session.reconnect();
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert!(session.forget_stored_ssh_password(password.take().unwrap()));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert_eq!(
             password.as_ref().unwrap().notice,
             Some(CredentialNotice::Deleted)
         );
         assert!(session.use_stored_ssh_password(password.take().unwrap()));
-        wait(&mut || {
-            password = session.ssh_password_prompts().try_recv().ok();
-            password.is_some()
-        });
+        wait_prompt(&session, &mut password, deadline);
         assert_eq!(
             password.as_ref().unwrap().notice,
             Some(CredentialNotice::NotFound)
@@ -559,17 +569,11 @@ fn desktop_password_session_child() {
     let stale = password.take().unwrap();
     session.reconnect();
     assert!(!session.answer_ssh_password(stale, Some(Zeroizing::new("must-not-send".into()))));
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     let first = password.take().unwrap();
     assert_eq!(first.attempt, 1);
     assert!(session.answer_ssh_password(first, Some(Zeroizing::new("wrong".into()))));
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     let second = password.take().unwrap();
     assert_eq!(second.attempt, 2);
     assert!(session.answer_ssh_password(second, Some(Zeroizing::new("fixture-password".into()))));
@@ -585,31 +589,19 @@ fn desktop_password_session_child() {
             .any(|r| r.text.contains("EARLY_PTY"))
     });
     session.reconnect();
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     assert!(!session.answer_ssh_password(password.take().unwrap(), None));
     wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
     session.reconnect();
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     assert!(session.choose_ssh_keyboard_interactive(password.take().unwrap()));
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     let first = password.take().unwrap();
     assert!(
         matches!(&first.kind, SessionAuthPromptKind::KeyboardInteractive { question, echo: false, .. } if question == "Password: ")
     );
     assert!(session.answer_ssh_password(first, Some(Zeroizing::new("fixture-password".into()))));
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     let second = password.take().unwrap();
     assert!(
         matches!(&second.kind, SessionAuthPromptKind::KeyboardInteractive { question, echo: false, .. } if question == "OTP: ")
@@ -620,20 +612,14 @@ fn desktop_password_session_child() {
     });
     assert!(session.is_alive());
     session.reconnect();
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     assert!(session.choose_ssh_keyboard_interactive(password.take().unwrap()));
-    wait(&mut || {
-        password = session.ssh_password_prompts().try_recv().ok();
-        password.is_some()
-    });
+    wait_prompt(&session, &mut password, deadline);
     let stale = password.take().unwrap();
     session.disconnect();
     assert!(!session.answer_ssh_password(stale, Some(Zeroizing::new("must-not-send".into()))));
     wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
-    let dir = std::path::Path::new(&std::env::var("HOME").unwrap()).join(".metrotermGpu/ssh");
+    let dir = std::path::Path::new(&std::env::var("HOME").unwrap()).join(".metroterm/ssh");
     for entry in std::fs::read_dir(dir).unwrap() {
         let content = std::fs::read(entry.unwrap().path()).unwrap();
         assert!(
@@ -746,18 +732,12 @@ fn desktop_mfa_child() {
     });
     assert!(session.answer_ssh_prompt(host.unwrap(), true));
     let mut prompt = None;
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert!(session.answer_ssh_password_and_remember(
         prompt.take().unwrap(),
         Zeroizing::new("fixture-password".into())
     ));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert_eq!(prompt.as_ref().unwrap().attempt, 1);
     assert_eq!(
         prompt.as_ref().unwrap().notice,
@@ -772,82 +752,38 @@ fn desktop_mfa_child() {
         prompt.take().unwrap(),
         Some(Zeroizing::new("not-sent".into()))
     ));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert_eq!(prompt.as_ref().unwrap().attempt, 1);
     assert!(session.choose_ssh_keyboard_interactive(prompt.take().unwrap()));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert!(
         session.answer_ssh_password(prompt.take().unwrap(), Some(Zeroizing::new("wrong".into())))
     );
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert_eq!(prompt.as_ref().unwrap().attempt, 2);
     // Cancellation after partial success must not save the selected password.
     assert!(!session.answer_ssh_password(prompt.take().unwrap(), None));
     wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
     session.reconnect();
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
-    if std::env::var("METROTERM_CRED_TEST").as_deref() == Ok("1") {
-        assert!(session.use_stored_ssh_password(prompt.take().unwrap()));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
-        assert_eq!(
-            prompt.as_ref().unwrap().notice,
-            Some(CredentialNotice::NotFound)
-        );
-    }
+    wait_prompt(&session, &mut prompt, mfa_deadline());
+    cred_test_round(&session, &mut prompt, mfa_deadline());
     assert!(session.answer_ssh_password_and_remember(
         prompt.take().unwrap(),
         Zeroizing::new("fixture-password".into())
     ));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     let stale_factor = prompt.take().unwrap();
     session.reconnect();
     assert!(!session.choose_ssh_keyboard_interactive(stale_factor));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
-    if std::env::var("METROTERM_CRED_TEST").as_deref() == Ok("1") {
-        assert!(session.use_stored_ssh_password(prompt.take().unwrap()));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
-        assert_eq!(
-            prompt.as_ref().unwrap().notice,
-            Some(CredentialNotice::NotFound)
-        );
-    }
+    wait_prompt(&session, &mut prompt, mfa_deadline());
+    cred_test_round(&session, &mut prompt, mfa_deadline());
     assert!(session.answer_ssh_password_and_remember(
         prompt.take().unwrap(),
         Zeroizing::new("fixture-password".into())
     ));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert!(session.choose_ssh_keyboard_interactive(prompt.take().unwrap()));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert!(session.answer_ssh_password(
         prompt.take().unwrap(),
         Some(Zeroizing::new("123456".into()))
@@ -860,15 +796,9 @@ fn desktop_mfa_child() {
         session.disconnect();
         wait(&mut || session.runtime_state() == SessionRuntimeState::Disconnected);
         session.reconnect();
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
+        wait_prompt(&session, &mut prompt, mfa_deadline());
         assert!(session.use_stored_ssh_password(prompt.take().unwrap()));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
+        wait_prompt(&session, &mut prompt, mfa_deadline());
         assert_eq!(
             prompt.as_ref().unwrap().notice,
             Some(CredentialNotice::NextFactor {
@@ -945,10 +875,7 @@ fn desktop_mfa_key_child() {
         return;
     }
     let mut prompt = None;
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     if mode == "preset-password" {
         assert_eq!(
             prompt.as_ref().unwrap().notice,
@@ -968,10 +895,7 @@ fn desktop_mfa_key_child() {
             prompt.take().unwrap(),
             Some(Zeroizing::new("fixture-password".into()))
         ));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
+        wait_prompt(&session, &mut prompt, mfa_deadline());
         assert!(session.answer_ssh_password(
             prompt.take().unwrap(),
             Some(Zeroizing::new("123456".into()))
@@ -986,10 +910,7 @@ fn desktop_mfa_key_child() {
     if mode == "key" || mode == "preset-key" {
         if mode == "key" {
             assert!(session.choose_ssh_private_key(prompt.take().unwrap()));
-            wait(&mut || {
-                prompt = session.ssh_password_prompts().try_recv().ok();
-                prompt.is_some()
-            });
+            wait_prompt(&session, &mut prompt, mfa_deadline());
         }
         assert!(matches!(
             prompt.as_ref().unwrap().kind,
@@ -1001,18 +922,12 @@ fn desktop_mfa_key_child() {
                 std::env::var("METROTERM_TEST_SSH_KEY").unwrap()
             ))
         ));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
+        wait_prompt(&session, &mut prompt, mfa_deadline());
         assert!(session.answer_ssh_password(
             prompt.take().unwrap(),
             Some(Zeroizing::new("test-passphrase".into()))
         ));
-        wait(&mut || {
-            prompt = session.ssh_password_prompts().try_recv().ok();
-            prompt.is_some()
-        });
+        wait_prompt(&session, &mut prompt, mfa_deadline());
     }
     assert_eq!(
         prompt.as_ref().unwrap().notice,
@@ -1023,10 +938,7 @@ fn desktop_mfa_key_child() {
         })
     );
     assert!(session.choose_ssh_keyboard_interactive(prompt.take().unwrap()));
-    wait(&mut || {
-        prompt = session.ssh_password_prompts().try_recv().ok();
-        prompt.is_some()
-    });
+    wait_prompt(&session, &mut prompt, mfa_deadline());
     assert!(session.answer_ssh_password(
         prompt.take().unwrap(),
         Some(Zeroizing::new("123456".into()))

@@ -63,9 +63,16 @@ impl AlacrittyCore {
                     };
                     let start = text.len();
                     if !spacer {
-                        text.push(if cell.c == '\0' { ' ' } else { cell.c });
-                        if let Some(extra) = cell.zerowidth() {
-                            text.extend(extra);
+                        if cell.c == '\u{10EEEE}' {
+                            // Kitty Unicode placeholder: the renderer paints the
+                            // image for this cell, so emit a blank here instead of
+                            // a tofu glyph (and drop its position diacritics).
+                            text.push(' ');
+                        } else {
+                            text.push(if cell.c == '\0' { ' ' } else { cell.c });
+                            if let Some(extra) = cell.zerowidth() {
+                                text.extend(extra);
+                            }
                         }
                     }
                     let end = text.len();

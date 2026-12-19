@@ -483,216 +483,160 @@ fn dragging_tab_between_panes_keeps_the_pty_alive() {
 #[test]
 #[ignore = "requires isolated X11 and real local PTYs; run restore test in a new process with same HOME"]
 fn save_split_groups_for_restart() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        160,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..160 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 if !wb.tabs.is_empty()
-                            && wb.tabs[0].primary_view.read(cx).session.is_alive() =>
-                        {
-                            wb.split_terminal(false, window, cx);
-                            phase = 1;
-                        }
-                        1 if wb.tabs.len() == 2
-                            && wb.tabs[1].primary_view.read(cx).session.is_alive() =>
-                        {
-                            let profile = wb.tabs[1].profile.clone();
-                            wb.spawn_tab_from_profile(profile, cx);
-                            phase = 2;
-                        }
-                        2 if wb.tabs.len() == 3
-                            && wb.tabs[2].primary_view.read(cx).session.is_alive() =>
-                        {
-                            for (i, tab) in wb.tabs.iter_mut().enumerate() {
-                                tab.title = format!("PERSIST_{i}");
-                            }
-                            let a = wb.tabs[0].id.clone();
-                            let b = wb.tabs[1].id.clone();
-                            let c = wb.tabs[2].id.clone();
-                            let tree = wb.terminal_split.as_mut().ok_or("missing tree")?;
-                            if let TerminalSplit::Branch { ratio, .. } = tree {
-                                *ratio = 0.63;
-                            } else {
-                                return Err("expected branch".into());
-                            }
-                            if !tree.swap_panes(&a, &b) || !tree.move_tab(&c, &b, true) {
-                                return Err("cannot configure tree".into());
-                            }
-                            wb.activate_terminal_tab(2);
-                            wb.persist_workspaces();
-                            let path = Workbench::persistence_path().ok_or("no config path")?;
-                            if !path.exists() {
-                                return Err("layout was not saved".into());
-                            }
-                            for tab in &wb.tabs {
-                                tab.primary_view.read(cx).session.shutdown();
-                            }
-                            return Ok(true);
-                        }
-                        _ => {}
-                    }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
-                }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("save split GUI regression");
-}
 
-#[test]
-#[ignore = "requires isolated X11 and real local PTYs; follows save_split_groups_for_restart in a new process"]
-fn restore_split_groups_in_new_process() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
-            let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..160 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    if wb.tabs.len() != 3
-                        || wb
-                            .tabs
-                            .iter()
-                            .any(|t| !t.primary_view.read(cx).session.is_alive())
+            update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match phase {
+                    0 if !wb.tabs.is_empty()
+                        && wb.tabs[0].primary_view.read(cx).session.is_alive() =>
                     {
-                        return Ok(false);
-                    }
-                    if phase == 0 {
-                        let tree = wb.terminal_split.as_ref().ok_or("missing restored split")?;
-                        let ratio = if let TerminalSplit::Branch { ratio, .. } = tree {
-                            *ratio
-                        } else {
-                            return Err("split lost on restart".into());
-                        };
-                        if (ratio - 0.63).abs() > 0.001 {
-                            return Err(format!("wrong restored ratio {ratio}"));
-                        }
-                        let mut leaves = Vec::new();
-                        tree.leaves(&mut leaves);
-                        let titles = |ids: Vec<String>| {
-                            ids.iter()
-                                .map(|id| {
-                                    wb.tabs.iter().find(|t| &t.id == id).unwrap().title.clone()
-                                })
-                                .collect::<Vec<_>>()
-                        };
-                        if titles(leaves.clone()) != ["PERSIST_2", "PERSIST_0"] {
-                            return Err(format!("wrong pane order: {:?}", titles(leaves)));
-                        }
-                        let id2 = wb
-                            .tabs
-                            .iter()
-                            .find(|t| t.title == "PERSIST_2")
-                            .unwrap()
-                            .id
-                            .clone();
-                        if titles(tree.group(&id2).unwrap()) != ["PERSIST_2", "PERSIST_1"] {
-                            return Err("wrong restored tab order".into());
-                        }
-                        if wb.tabs[wb.active_tab_idx].title != "PERSIST_2" {
-                            return Err("wrong restored active tab".into());
-                        }
-                        wb.tabs[wb.active_tab_idx]
-                            .primary_view
-                            .read(cx)
-                            .session
-                            .send_raw(b"printf 'RESTORED_%s\\n' PTY\n".to_vec());
+                        wb.split_terminal(false, window, cx);
                         phase = 1;
-                    } else if wb.tabs[wb.active_tab_idx]
-                        .primary_view
-                        .read(cx)
-                        .snapshot
-                        .rows
-                        .iter()
-                        .any(|r| r.text.contains("RESTORED_PTY"))
+                    }
+                    1 if wb.tabs.len() == 2
+                        && wb.tabs[1].primary_view.read(cx).session.is_alive() =>
                     {
+                        let profile = wb.tabs[1].profile.clone();
+                        wb.spawn_tab_from_profile(profile, cx);
+                        phase = 2;
+                    }
+                    2 if wb.tabs.len() == 3
+                        && wb.tabs[2].primary_view.read(cx).session.is_alive() =>
+                    {
+                        for (i, tab) in wb.tabs.iter_mut().enumerate() {
+                            tab.title = format!("PERSIST_{i}");
+                        }
+                        let a = wb.tabs[0].id.clone();
+                        let b = wb.tabs[1].id.clone();
+                        let c = wb.tabs[2].id.clone();
+                        let tree = wb.terminal_split.as_mut().ok_or("missing tree")?;
+                        if let TerminalSplit::Branch { ratio, .. } = tree {
+                            *ratio = 0.63;
+                        } else {
+                            return Err("expected branch".into());
+                        }
+                        if !tree.swap_panes(&a, &b) || !tree.move_tab(&c, &b, true) {
+                            return Err("cannot configure tree".into());
+                        }
+                        wb.activate_terminal_tab(2);
+                        wb.persist_workspaces();
+                        let path = Workbench::persistence_path().ok_or("no config path")?;
+                        if !path.exists() {
+                            return Err("layout was not saved".into());
+                        }
                         for tab in &wb.tabs {
                             tab.primary_view.read(cx).session.shutdown();
                         }
                         return Ok(true);
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("restore split GUI regression");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("save split GUI regression");
+}
+
+#[test]
+#[ignore = "requires isolated X11 and real local PTYs; follows save_split_groups_for_restart in a new process"]
+fn restore_split_groups_in_new_process() {
+    run_gui_phases(
+        160,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
+            let mut phase = 0;
+
+            update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                if wb.tabs.len() != 3
+                    || wb
+                        .tabs
+                        .iter()
+                        .any(|t| !t.primary_view.read(cx).session.is_alive())
+                {
+                    return Ok(false);
+                }
+                if phase == 0 {
+                    let tree = wb.terminal_split.as_ref().ok_or("missing restored split")?;
+                    let ratio = if let TerminalSplit::Branch { ratio, .. } = tree {
+                        *ratio
+                    } else {
+                        return Err("split lost on restart".into());
+                    };
+                    if (ratio - 0.63).abs() > 0.001 {
+                        return Err(format!("wrong restored ratio {ratio}"));
+                    }
+                    let mut leaves = Vec::new();
+                    tree.leaves(&mut leaves);
+                    let titles = |ids: Vec<String>| {
+                        ids.iter()
+                            .map(|id| wb.tabs.iter().find(|t| &t.id == id).unwrap().title.clone())
+                            .collect::<Vec<_>>()
+                    };
+                    if titles(leaves.clone()) != ["PERSIST_2", "PERSIST_0"] {
+                        return Err(format!("wrong pane order: {:?}", titles(leaves)));
+                    }
+                    let id2 = wb
+                        .tabs
+                        .iter()
+                        .find(|t| t.title == "PERSIST_2")
+                        .unwrap()
+                        .id
+                        .clone();
+                    if titles(tree.group(&id2).unwrap()) != ["PERSIST_2", "PERSIST_1"] {
+                        return Err("wrong restored tab order".into());
+                    }
+                    if wb.tabs[wb.active_tab_idx].title != "PERSIST_2" {
+                        return Err("wrong restored active tab".into());
+                    }
+                    wb.tabs[wb.active_tab_idx]
+                        .primary_view
+                        .read(cx)
+                        .session
+                        .send_raw(b"printf 'RESTORED_%s\\n' PTY\n".to_vec());
+                    phase = 1;
+                } else if wb.tabs[wb.active_tab_idx]
+                    .primary_view
+                    .read(cx)
+                    .snapshot
+                    .rows
+                    .iter()
+                    .any(|r| r.text.contains("RESTORED_PTY"))
+                {
+                    for tab in &wb.tabs {
+                        tab.primary_view.read(cx).session.shutdown();
+                    }
+                    return Ok(true);
+                }
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("restore split GUI regression");
 }
 
 #[test]
@@ -703,245 +647,220 @@ fn moving_ssh_tab_between_panes_preserves_live_connection() {
         .parse()
         .unwrap();
     let username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
-            let mut phase = 0;
+    run_gui_phases(
+        200,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        0u32,
+        "timed out".to_owned(),
+        Some(Box::new(|phase| *phase)),
+        move |phase, app, handle| {
             let mut remote_id = String::new();
             let mut entity = None;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..200 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            let mut profile = ConnectionProfile::local_default();
-                            profile.transport = TransportKind::Ssh;
-                            profile.host = "127.0.0.1".into();
-                            profile.port = port;
-                            profile.username = username.clone();
-                            wb.spawn_tab_from_profile(profile, cx);
-                            remote_id = wb.tabs.last().ok_or("missing SSH tab")?.id.clone();
-                            entity = Some(wb.tabs.last().unwrap().primary_view.entity_id());
-                            phase = 1;
-                        }
-                        1 if wb.ssh_prompt.is_some() => {
-                            wb.respond_ssh_prompt(true, window, cx);
-                            phase = 2;
-                        }
-                        2 if wb
-                            .tabs
+
+            let r = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match *phase {
+                    0 => {
+                        let mut profile = ConnectionProfile::local_default();
+                        profile.transport = TransportKind::Ssh;
+                        profile.host = "127.0.0.1".into();
+                        profile.port = port;
+                        profile.username = username.clone();
+                        wb.spawn_tab_from_profile(profile, cx);
+                        remote_id = wb.tabs.last().ok_or("missing SSH tab")?.id.clone();
+                        entity = Some(wb.tabs.last().unwrap().primary_view.entity_id());
+                        *phase = 1;
+                    }
+                    1 if wb.ssh_prompt.is_some() => {
+                        wb.respond_ssh_prompt(true, window, cx);
+                        *phase = 2;
+                    }
+                    2 if wb
+                        .tabs
+                        .last()
+                        .is_some_and(|t| t.primary_view.read(cx).session.is_alive()) =>
+                    {
+                        wb.tabs
                             .last()
-                            .is_some_and(|t| t.primary_view.read(cx).session.is_alive()) =>
+                            .unwrap()
+                            .primary_view
+                            .read(cx)
+                            .session
+                            .send_raw(b"printf 'SSHBEFORE_%s\\n' MOVE\n".to_vec());
+                        *phase = 3;
+                    }
+                    3 => {
+                        let tab = wb
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == remote_id)
+                            .ok_or("SSH tab missing")?;
+                        if tab
+                            .primary_view
+                            .read(cx)
+                            .snapshot
+                            .rows
+                            .iter()
+                            .any(|r| r.text.contains("SSHBEFORE_MOVE"))
                         {
-                            wb.tabs
-                                .last()
-                                .unwrap()
-                                .primary_view
+                            wb.move_tab_to_new_pane(&remote_id, window, cx);
+                            let other = wb.tabs[0].id.clone();
+                            if !wb
+                                .terminal_split
+                                .as_mut()
+                                .is_some_and(|tree| tree.swap_panes(&remote_id, &other))
+                            {
+                                return Err("could not swap panes".into());
+                            }
+                            let tab = wb.tabs.iter().find(|t| t.id == remote_id).unwrap();
+                            if Some(tab.primary_view.entity_id()) != entity
+                                || !tab.primary_view.read(cx).session.is_alive()
+                            {
+                                return Err("SSH entity replaced or disconnected".into());
+                            }
+                            tab.primary_view
                                 .read(cx)
                                 .session
-                                .send_raw(b"printf 'SSHBEFORE_%s\\n' MOVE\n".to_vec());
-                            phase = 3;
+                                .send_raw(b"printf 'SSHAFTER_%s\\n' MOVE\n".to_vec());
+                            *phase = 4;
                         }
-                        3 => {
-                            let tab = wb
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == remote_id)
-                                .ok_or("SSH tab missing")?;
-                            if tab
-                                .primary_view
-                                .read(cx)
-                                .snapshot
-                                .rows
-                                .iter()
-                                .any(|r| r.text.contains("SSHBEFORE_MOVE"))
+                    }
+                    4 => {
+                        let tab = wb
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == remote_id)
+                            .ok_or("SSH tab missing")?;
+                        if tab
+                            .primary_view
+                            .read(cx)
+                            .snapshot
+                            .rows
+                            .iter()
+                            .any(|r| r.text.contains("SSHAFTER_MOVE"))
+                        {
+                            if Some(tab.primary_view.entity_id()) != entity
+                                || !tab.primary_view.read(cx).session.is_alive()
                             {
-                                wb.move_tab_to_new_pane(&remote_id, window, cx);
-                                let other = wb.tabs[0].id.clone();
-                                if !wb
-                                    .terminal_split
-                                    .as_mut()
-                                    .is_some_and(|tree| tree.swap_panes(&remote_id, &other))
-                                {
-                                    return Err("could not swap panes".into());
-                                }
-                                let tab = wb.tabs.iter().find(|t| t.id == remote_id).unwrap();
-                                if Some(tab.primary_view.entity_id()) != entity
-                                    || !tab.primary_view.read(cx).session.is_alive()
-                                {
-                                    return Err("SSH entity replaced or disconnected".into());
-                                }
-                                tab.primary_view
-                                    .read(cx)
-                                    .session
-                                    .send_raw(b"printf 'SSHAFTER_%s\\n' MOVE\n".to_vec());
-                                phase = 4;
+                                return Err("SSH connection changed".into());
                             }
-                        }
-                        4 => {
-                            let tab = wb
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == remote_id)
-                                .ok_or("SSH tab missing")?;
-                            if tab
-                                .primary_view
-                                .read(cx)
-                                .snapshot
-                                .rows
-                                .iter()
-                                .any(|r| r.text.contains("SSHAFTER_MOVE"))
-                            {
-                                if Some(tab.primary_view.entity_id()) != entity
-                                    || !tab.primary_view.read(cx).session.is_alive()
-                                {
-                                    return Err("SSH connection changed".into());
-                                }
-                                wb.new_window(window, cx);
-                                wb.switch_window(0, window, cx);
-                                let drag = TerminalTabDrag {
-                                    id: remote_id.clone(),
-                                    workspace: 0,
-                                    label: "SSH".into(),
-                                    icon: IconName::Server,
-                                    ui: wb.theme.ui,
-                                    cursor_offset: point(px(0.0), px(0.0)),
-                                };
-                                wb.move_tab_to_workspace(&drag, 1, window, cx);
-                                if wb.tabs.iter().any(|t| t.id == remote_id) {
-                                    return Err("SSH transfer rejected".into());
-                                }
-                                wb.switch_window(1, window, cx);
-                                let tab = wb
-                                    .tabs
-                                    .iter()
-                                    .find(|t| t.id == remote_id)
-                                    .ok_or("SSH missing after workspace transfer")?;
-                                if Some(tab.primary_view.entity_id()) != entity
-                                    || !tab.primary_view.read(cx).session.is_alive()
-                                {
-                                    return Err("SSH transfer replaced connection".into());
-                                }
-                                tab.primary_view
-                                    .read(cx)
-                                    .session
-                                    .send_raw(b"printf 'SSHWORKSPACE_%s\\n' ALIVE\n".to_vec());
-                                phase = 5;
+                            wb.new_window(window, cx);
+                            wb.switch_window(0, window, cx);
+                            let drag = TerminalTabDrag {
+                                id: remote_id.clone(),
+                                workspace: 0,
+                                label: "SSH".into(),
+                                icon: IconName::Server,
+                                ui: wb.theme.ui,
+                                cursor_offset: point(px(0.0), px(0.0)),
+                            };
+                            wb.move_tab_to_workspace(&drag, 1, window, cx);
+                            if wb.tabs.iter().any(|t| t.id == remote_id) {
+                                return Err("SSH transfer rejected".into());
                             }
-                        }
-                        5 => {
+                            wb.switch_window(1, window, cx);
                             let tab = wb
                                 .tabs
                                 .iter()
                                 .find(|t| t.id == remote_id)
-                                .ok_or("SSH missing after transfer")?;
-                            if tab
-                                .primary_view
-                                .read(cx)
-                                .snapshot
-                                .rows
-                                .iter()
-                                .any(|r| r.text.contains("SSHWORKSPACE_ALIVE"))
+                                .ok_or("SSH missing after workspace transfer")?;
+                            if Some(tab.primary_view.entity_id()) != entity
+                                || !tab.primary_view.read(cx).session.is_alive()
                             {
-                                if Some(tab.primary_view.entity_id()) != entity
-                                    || !tab.primary_view.read(cx).session.is_alive()
-                                {
-                                    return Err("SSH stopped after transfer".into());
-                                }
-                                for tab in &wb.tabs {
-                                    tab.primary_view.read(cx).session.shutdown();
-                                }
-                                for work in &wb.windows {
-                                    if let Some(state) = &work.state {
-                                        for tab in &state.tabs {
-                                            tab.primary_view.read(cx).session.shutdown();
-                                        }
+                                return Err("SSH transfer replaced connection".into());
+                            }
+                            tab.primary_view
+                                .read(cx)
+                                .session
+                                .send_raw(b"printf 'SSHWORKSPACE_%s\\n' ALIVE\n".to_vec());
+                            *phase = 5;
+                        }
+                    }
+                    5 => {
+                        let tab = wb
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == remote_id)
+                            .ok_or("SSH missing after transfer")?;
+                        if tab
+                            .primary_view
+                            .read(cx)
+                            .snapshot
+                            .rows
+                            .iter()
+                            .any(|r| r.text.contains("SSHWORKSPACE_ALIVE"))
+                        {
+                            if Some(tab.primary_view.entity_id()) != entity
+                                || !tab.primary_view.read(cx).session.is_alive()
+                            {
+                                return Err("SSH stopped after transfer".into());
+                            }
+                            for tab in &wb.tabs {
+                                tab.primary_view.read(cx).session.shutdown();
+                            }
+                            for work in &wb.windows {
+                                if let Some(state) = &work.state {
+                                    for tab in &state.tabs {
+                                        tab.primary_view.read(cx).session.shutdown();
                                     }
                                 }
-                                return Ok(true);
                             }
+                            return Ok(true);
                         }
-                        _ => {}
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(format!("phase {phase}: {e}"));
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
+                Ok(false)
+            });
+            let mut outcome = r;
+            let phase = *phase;
             if outcome.is_err() {
                 outcome = Err(format!("phase {phase}: {}", outcome.unwrap_err()));
             }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("SSH pane move GUI regression");
+
+            outcome
+        },
+        None,
+    )
+    .expect("SSH pane move GUI regression");
 }
 
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn shortcut_prefix_times_out_and_next_key_reaches_pty() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        100,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
             let mut started = None;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..100 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let (view, pending) = handle
-                    .update(app, |wb, _, _| {
-                        (
-                            wb.tabs[0].primary_view.clone(),
-                            wb.tmux_prefix.pending.is_some(),
-                        )
-                    })
-                    .unwrap();
-                let r = app.update_window(handle.into(), |_, window, cx| -> Result<bool, String> {
+
+            let (view, pending) = handle
+                .update(app, |wb, _, _| {
+                    (
+                        wb.tabs[0].primary_view.clone(),
+                        wb.tmux_prefix.pending.is_some(),
+                    )
+                })
+                .unwrap();
+
+            let r = flatten_update(app.update_window(
+                handle.into(),
+                |_, window, cx| -> Result<bool, String> {
                     match phase {
                         0 if view.read(cx).session.is_alive() => {
                             window.focus(&view.read(cx).focus_handle.clone(), cx);
@@ -972,37 +891,18 @@ fn shortcut_prefix_times_out_and_next_key_reaches_pty() {
                         _ => {}
                     }
                     Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
-                }
-            }
+                },
+            ));
+            let mut outcome = r;
             if outcome.is_err() {
                 outcome = Err(format!("phase {phase}: {}", outcome.unwrap_err()));
             }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("prefix timeout GUI regression");
+
+            outcome
+        },
+        None,
+    )
+    .expect("prefix timeout GUI regression");
 }
 
 #[test]
@@ -1186,19 +1086,19 @@ fn dragging_in_sessions_list_reorders_without_changing_active_session() {
 #[test]
 #[ignore = "requires isolated X11, Python 3 and a local shell"]
 fn double_prefix_delivers_control_b_to_running_program() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        120,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let script = r#"python3 - <<'PY'
 import os, select, termios, tty
 fd=os.open('/dev/tty',os.O_RDWR); old=termios.tcgetattr(fd); data=b''
@@ -1211,15 +1111,14 @@ print(('PREFIX_'+'BYTE_OK') if b'\x02' in data else ('PREFIX_'+'BYTE_FAIL:'+data
 PY
 "#;
             let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..120 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let view = handle
-                    .update(app, |wb, _, _| wb.tabs[0].primary_view.clone())
-                    .unwrap();
-                let r = app.update_window(handle.into(), |_, window, cx| -> Result<bool, String> {
+
+            let view = handle
+                .update(app, |wb, _, _| wb.tabs[0].primary_view.clone())
+                .unwrap();
+
+            let r = flatten_update(app.update_window(
+                handle.into(),
+                |_, window, cx| -> Result<bool, String> {
                     let text = view
                         .read(cx)
                         .snapshot
@@ -1247,37 +1146,18 @@ PY
                         _ => {}
                     }
                     Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
-                }
-            }
+                },
+            ));
+            let mut outcome = r;
             if outcome.is_err() {
                 outcome = Err(format!("phase {phase}: {}", outcome.unwrap_err()));
             }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("double prefix GUI regression");
+
+            outcome
+        },
+        None,
+    )
+    .expect("double prefix GUI regression");
 }
 
 #[test]

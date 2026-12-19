@@ -1,6 +1,6 @@
 //! Terminal keyboard encoding ported from tty7.
 //!
-//! The encoder turns a gpui [`Keystroke`] into the bytes a terminal application
+//! The encoder turns a gpui `Keystroke` into the bytes a terminal application
 //! expects. It follows the modes the application negotiated through DECSET:
 //! DECCKM for cursor keys, and the kitty keyboard protocol for disambiguated
 //! and report-all-keys encoding.
@@ -34,12 +34,6 @@ impl KeyFlags {
         }
     }
 
-    pub fn from_mode_with_local_conpty(mode: &TermMode, local_conpty: bool) -> Self {
-        Self {
-            local_conpty,
-            ..Self::from_mode(mode)
-        }
-    }
 
     pub fn kitty_active(self) -> bool {
         self.disambiguate || self.report_all_keys
@@ -328,14 +322,6 @@ fn kitty_function_key(key: &str) -> Option<u32> {
     (13..=24).contains(&n).then(|| 57376 + (n - 13))
 }
 
-/// Whether a key name is one of the function keys — the range that means
-/// nothing to a text editor and everything to a shell. The inline editor asks
-/// this to know a keystroke it holds no meaning for but the shell does; it
-/// still only hands over what actually encodes, which for F13 and up is the
-/// kitty path alone.
-pub fn is_function_key(key: &str) -> bool {
-    function_key(key).is_some() || kitty_function_key(key).is_some()
-}
 
 fn text_key_code(ks: &gpui::Keystroke) -> Option<u32> {
     match ks.key.as_str() {

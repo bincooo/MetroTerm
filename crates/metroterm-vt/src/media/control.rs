@@ -2,7 +2,7 @@
 //! responsible for all terminal state and events.
 use vte::{Params, Parser, Perform};
 
-pub(crate) struct GraphicsControls {
+pub struct GraphicsControls {
     parser: Parser,
     pub sixel: icy_sixel::SixelDecoder,
     /// DECSDM set: draw at the viewport origin without scrolling.

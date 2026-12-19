@@ -91,7 +91,7 @@ impl Workbench {
             .move_panel_tab(drag.source, drag.view, target, before)
         {
             self.status_message =
-                tr("Panel moved: {name}").replace("{name}", tr(panel_label(drag.view)));
+                tr("Panel moved: {name}").replace("{name}", tr(self.panel_label(drag.view)));
             if drag.view == DockPanelView::Monitor {
                 self.sample_monitor();
             }
@@ -219,13 +219,13 @@ impl Workbench {
                                 let close_id = SharedString::from(format!(
                                     "dock-tab-close-{zone:?}-{pane_idx}-{tab_i}"
                                 ));
-                                let title_str = view.label_zh();
+                                let title_str = self.panel_registry.label(view);
 
                                 let drag = DockPanelDrag {
                                     workspace: self.current_window,
                                     source: (zone, pane_idx),
                                     view,
-                                    label: tr_legacy(title_str).to_owned(),
+                                    label: title_str.to_owned(),
                                     ui: *ui,
                                     cursor_offset: point(px(0.0), px(0.0)),
                                 };
@@ -299,51 +299,40 @@ impl Workbench {
                                     .child(div().w(px(8.0)).h(px(8.0)).bg(to_hsla(if light {
                                         ColorRgba::rgb(0x8a8a86)
                                     } else {
-                                        view.swatch_color()
+                                        self.panel_registry.swatch(view)
                                     })))
                                     .child(
-                                        div()
-                                            .h_full()
-                                            .line_height(px(m.pane_title_height - 1.0))
-                                            .text_size(px(m.ui_font_size))
-                                            .text_color(if selected {
-                                                to_hsla(ui.ink)
-                                            } else {
-                                                to_hsla(ui.pane_title_ink)
-                                            })
-                                            .child(tr_legacy(title_str)),
+                                        metroterm_ui::create_tab_title(
+                                            title_str,
+                                            selected,
+                                            to_hsla(ui.ink),
+                                            to_hsla(ui.pane_title_ink),
+                                            px(m.ui_font_size),
+                                        )
+                                        .line_height(px(m.pane_title_height - 1.0)),
                                     )
                                     .when(selected, |el| {
-                                        el.child(with_metro_tooltip(
-                                            div()
-                                                .id(close_id)
-                                                .w(px(16.0))
-                                                .h(px(16.0))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .hover(|s| s.bg(to_hsla(ui.hover)))
-                                                .active(|s| s.bg(to_hsla(ui.active)))
-                                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                                    cx.stop_propagation()
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.dock_panes
-                                                        .close_tab_in_pane(zone, pane_idx, view);
-                                                    this.status_message =
-                                                        format!("{} 标签页已关闭", view.label_zh());
-                                                    cx.notify();
-                                                }))
-                                                .child(create_icon(
-                                                    IconName::Close,
-                                                    12.0,
-                                                    to_hsla(ui.muted),
-                                                )),
-                                            tr("Close {panel} tab")
-                                                .replace("{panel}", panel_label(view)),
-                                            ui,
-                                        ))
+                                        el.child(
+                                            metroterm_ui::create_tab_close_button(
+                                                close_id,
+                                                tr("Close {panel} tab")
+                                                    .replace("{panel}", self.panel_label(view)),
+                                                ui,
+                                                16.0,
+                                                12.0,
+                                            )
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.dock_panes
+                                                    .close_tab_in_pane(zone, pane_idx, view);
+                                                this.status_message =
+                                                    format!("{} 标签页已关闭", view.label_zh());
+                                                cx.notify();
+                                            })),
+                                        )
                                     })
                             }))
                             .into_any_element()
@@ -434,17 +423,12 @@ impl Workbench {
                 None => self
                     .render_dock_empty_body(zone, pane_idx, cx)
                     .into_any_element(),
-                Some(DockPanelView::Sessions) => {
-                    self.render_sessions_view_body(cx).into_any_element()
-                }
-                Some(DockPanelView::Explorer) => {
-                    self.render_explorer_view_body(cx).into_any_element()
-                }
-                Some(DockPanelView::Filer) => self.render_filer_view_body(cx).into_any_element(),
-                Some(DockPanelView::Sender) => self.render_sender_view_body(cx).into_any_element(),
-                Some(DockPanelView::Monitor) => self.render_monitor_tab(cx).into_any_element(),
-                Some(DockPanelView::Snippets) => self.render_snippets_tab(cx).into_any_element(),
-                Some(DockPanelView::Tunnels) => self.render_tunnels_tab(cx).into_any_element(),
+                Some(view) => match self.panel_registry.get(view) {
+                    Some(plugin) => plugin.render_body(self, cx),
+                    None => self
+                        .render_dock_empty_body(zone, pane_idx, cx)
+                        .into_any_element(),
+                },
             })
     }
 
@@ -477,8 +461,9 @@ impl Workbench {
                     .flex_wrap()
                     .justify_center()
                     .gap(px(6.0))
-                    .children(DockPanelView::SWITCHER_VIEWS.into_iter().enumerate().map(
-                        |(i, view)| {
+                    .children(self.panel_registry.switcher().into_iter().enumerate().map(
+                        |(i, plugin)| {
+                            let view = plugin.view();
                             with_metro_tooltip(
                                 div()
                                     .id(SharedString::from(format!(
@@ -498,8 +483,8 @@ impl Workbench {
                                         this.select_dock_view(zone, pane_idx, view);
                                         cx.notify();
                                     }))
-                                    .child(tr_legacy(view.label_zh())),
-                                tr("Open {panel} here").replace("{panel}", panel_label(view)),
+                                    .child(self.panel_registry.label(view)),
+                                tr("Open {panel} here").replace("{panel}", self.panel_label(view)),
                                 ui,
                             )
                         },

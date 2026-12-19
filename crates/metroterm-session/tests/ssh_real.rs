@@ -80,7 +80,7 @@ async fn ssh_host_verification_authentication_and_independent_pty_channels() {
         .await
         .unwrap();
     let mut connection = task.await.unwrap().unwrap();
-    assert!(connection.open_pty(80, 24, 800, 480).await.is_err());
+    assert!(connection.open_pty("xterm-256color", 80, 24, 800, 480).await.is_err());
     assert!(
         !connection
             .password(&username, "deliberately-wrong-test-password".to_owned())
@@ -99,8 +99,8 @@ async fn ssh_host_verification_authentication_and_independent_pty_channels() {
             .await
             .unwrap()
     );
-    let mut first = connection.open_pty(80, 24, 800, 480).await.unwrap();
-    let mut second = connection.open_pty(90, 25, 900, 500).await.unwrap();
+    let mut first = connection.open_pty("xterm-256color", 80, 24, 800, 480).await.unwrap();
+    let mut second = connection.open_pty("xterm-256color", 90, 25, 900, 500).await.unwrap();
     first
         .send(b"stty -echo; printf 'FIRST_%s\\n' OK\n")
         .await
@@ -132,7 +132,7 @@ async fn ssh_host_verification_authentication_and_independent_pty_channels() {
         .await
         .unwrap();
     assert!(via_agent.agent(&username).await.unwrap());
-    let mut agent_shell = via_agent.open_pty(80, 24, 800, 480).await.unwrap();
+    let mut agent_shell = via_agent.open_pty("xterm-256color", 80, 24, 800, 480).await.unwrap();
     agent_shell
         .send(b"stty -echo; printf 'AGENT_%s\\n' OK\n")
         .await

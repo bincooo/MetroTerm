@@ -42,7 +42,7 @@ impl SshTransport {
     ) -> anyhow::Result<Self> {
         let parent = dirs::home_dir()
             .ok_or_else(|| anyhow::anyhow!("Cannot locate the SSH trust directory"))?
-            .join(".metrotermGpu");
+            .join(".metroterm");
         std::fs::create_dir_all(&parent)?;
         let trust = parent.join("ssh");
         let pool_key = PoolKey::new(profile, &trust);
@@ -55,11 +55,13 @@ impl SshTransport {
         let port = profile.port;
         let username = profile.username.clone();
         let preference = profile.ssh_auth;
+        let term = profile.term_name().to_owned();
         runtime.spawn(run(
             host,
             port,
             username,
             preference,
+            term,
             profile.proxy.clone(),
             profile.proxy_username.clone(),
             if profile.use_global_proxy {
@@ -629,6 +631,7 @@ async fn run(
     port: u16,
     username: String,
     preference: SshAuthPreference,
+    term: String,
     proxy: crate::ProxySpec,
     proxy_username: Option<String>,
     global_proxy_credential_id: Option<String>,
@@ -677,6 +680,7 @@ async fn run(
             let pty = shared
                 .connection()
                 .open_pty(
+                    &term,
                     size.cols.into(),
                     size.rows.into(),
                     u32::from(size.cols) * u32::from(size.cell_width_px),
@@ -855,6 +859,7 @@ async fn run(
         {
             let pty = session
                 .open_pty(
+                    &term,
                     size.cols.into(),
                     size.rows.into(),
                     u32::from(size.cols) * u32::from(size.cell_width_px),

@@ -8,7 +8,7 @@ use std::time::Duration;
 use windows_sys::Win32::System::IO::CancelSynchronousIo;
 use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
 
-pub(crate) struct IoCancellation {
+pub struct IoCancellation {
     finished: Arc<AtomicBool>,
 }
 

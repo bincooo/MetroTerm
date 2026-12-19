@@ -102,11 +102,14 @@ strip = "debuginfo"
 # clipped to the visible surface (transparent shadow margins must pass clicks
 # through), and window corners load the cursor theme's per-corner glyphs
 # (`top_left_corner`, ...) instead of the diagonal double arrow; see
-# `vendor/README.md`.
+# `vendor/README.md`. `gpui-pre-wgpu` is a local copy of 0.3.14 whose fallback
+# chain checks glyph coverage on the upright regular face instead of whichever
+# face happens to come first in the font database.
 
 # Read-only primary-grid access and legacy alternate-screen compatibility.
 # (vendor/alacritty_terminal is the patched local copy and must stay patched.)
 [patch.crates-io]
 alacritty_terminal = { path = "vendor/alacritty_terminal" }
 gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 icy_sixel = { path = "vendor/icy-sixel" }

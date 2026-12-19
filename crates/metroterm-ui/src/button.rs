@@ -57,27 +57,6 @@ pub fn create_primary_button(id: impl Into<ElementId>, ui: &UiTokens) -> gpui::S
         .cursor_pointer()
 }
 
-/// Shared secondary action for dialog footers.
-pub fn create_secondary_button(
-    id: impl Into<ElementId>,
-    ui: &UiTokens,
-) -> gpui::Stateful<gpui::Div> {
-    let hover = ui.control_hover;
-    div()
-        .id(id)
-        .px(px(11.0))
-        .h(px(24.0))
-        .bg(to_hsla(ui.control_bg))
-        .border_1()
-        .border_color(to_hsla(ui.control_line))
-        .hover(move |s| s.bg(to_hsla(hover)))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(crate::ui_text_size(11.5))
-        .text_color(to_hsla(ui.ink))
-        .cursor_pointer()
-}
 
 /// Native GPUI compact button retaining caller-owned events and Metro colors.
 #[derive(gpui::IntoElement)]

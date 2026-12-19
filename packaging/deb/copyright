@@ -28,6 +28,14 @@ License: Bitstream-Vera-and-Arev
  for guaranteed zero-system-dependency fixed-pitch terminal glyph rendering.
  Full license text is included in /usr/share/doc/metroterm-gpui/dejavu-fonts/LICENSE.txt.
 
+Files: crates/metroterm-terminal/assets/fonts/roboto-mono-nerd-font-mono/*
+Copyright: 2015 The Roboto Mono Project Authors, 2014 Ryan L McIntyre
+License: Apache-2.0
+ Bundled RobotoMono Nerd Font Mono face embedded into the binary so Nerd
+ Font / Private Use Area icon code points render on hosts without a Nerd
+ Font installed. Full license text is included in
+ /usr/share/doc/metroterm-gpui/roboto-mono-nerd-font/LICENSE.txt.
+
 
 Files: vendor/icy-sixel/*
 Copyright: 2024-2026 Mike Krüger and contributors

@@ -895,513 +895,416 @@ fn exit_and_close_confirmation_preserves_sessions_on_cancel_and_works_when_locke
 #[test]
 #[ignore = "requires isolated X11 and real PTYs; followed by restore test"]
 fn save_multi_workspace_state() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            if wb
-                                .explorer
-                                .folders
-                                .iter()
-                                .map(|f| f.id.as_str())
-                                .collect::<Vec<_>>()
-                                != ["folder-shell", "folder-local"]
-                            {
-                                return Err("fresh explorer contains unexpected folders".into());
-                            }
-                            #[cfg(not(windows))]
-                            if wb
-                                .explorer
+
+            update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match phase {
+                    0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        if wb
+                            .explorer
+                            .folders
+                            .iter()
+                            .map(|f| f.id.as_str())
+                            .collect::<Vec<_>>()
+                            != ["folder-shell", "folder-local"]
+                        {
+                            return Err("fresh explorer contains unexpected folders".into());
+                        }
+                        #[cfg(not(windows))]
+                        if wb
+                            .explorer
+                            .profiles
+                            .iter()
+                            .map(|p| p.name.as_str())
+                            .collect::<Vec<_>>()
+                            != metroterm_session::ExplorerTree::default()
                                 .profiles
                                 .iter()
                                 .map(|p| p.name.as_str())
                                 .collect::<Vec<_>>()
-                                != metroterm_session::ExplorerTree::default()
-                                    .profiles
-                                    .iter()
-                                    .map(|p| p.name.as_str())
-                                    .collect::<Vec<_>>()
-                            {
-                                return Err("fresh explorer has unexpected shell presets".into());
-                            }
-                            wb.explorer.folders.push(metroterm_session::SessionFolder {
-                                id: "user-test-folder".into(),
-                                name: "User folder".into(),
-                                parent_id: None,
-                                collapsed: false,
-                            });
-                            let mut user_profile = ConnectionProfile::local_default();
-                            user_profile.id = "user-test-profile".into();
-                            user_profile.name = "User profile".into();
-                            user_profile.folder_id = Some("user-test-folder".into());
-                            wb.explorer.profiles.push(user_profile);
-                            let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-                                .join("private-filer-a");
-                            std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-                            wb.filer.follow_terminal = false;
-                            wb.filer.navigate_to(&path);
-                            wb.filer_path_draft = wb.filer.current_dir.display().to_string();
-                            wb.tabs[0].title = "MOVED_PERSIST".into();
-                            if !wb.dock_panes.split_pane(DockZone::Left, 0)
-                                || !wb.dock_panes.move_panel_tab(
-                                    (DockZone::Left, 0),
-                                    DockPanelView::Explorer,
-                                    (DockZone::Left, 1),
-                                    None,
-                                )
-                            {
-                                return Err("cannot configure pane layout".into());
-                            }
-                            wb.new_window(window, cx);
-                            phase = 1;
+                        {
+                            return Err("fresh explorer has unexpected shell presets".into());
                         }
-                        1 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
-                                .join("private-filer-b");
-                            std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-                            wb.filer.follow_terminal = false;
-                            wb.filer.navigate_to(&path);
-                            wb.filer_path_draft = wb.filer.current_dir.display().to_string();
-                            wb.switch_window(0, window, cx);
-                            if !wb.filer.current_dir.ends_with("private-filer-a") {
-                                return Err(
-                                    "in-memory workspace filer path was not preserved".into()
-                                );
-                            }
-                            let drag = TerminalTabDrag {
-                                id: wb.tabs[0].id.clone(),
-                                workspace: 0,
-                                label: "MOVED_PERSIST".into(),
-                                icon: IconName::Terminal,
-                                ui: wb.theme.ui,
-                                cursor_offset: point(px(0.0), px(0.0)),
-                            };
-                            wb.move_tab_to_workspace(&drag, 1, window, cx);
-                            if !wb.tabs.is_empty() {
-                                return Err("tab transfer failed".into());
-                            }
-                            wb.switch_window(1, window, cx);
-                            if !wb.filer.current_dir.ends_with("private-filer-b") {
-                                return Err(
-                                    "second workspace filer path was not preserved in memory"
-                                        .into(),
-                                );
-                            }
-                            wb.persist_workspaces();
-                            let saved =
-                                std::fs::read_to_string(Workbench::persistence_path().unwrap())
-                                    .map_err(|e| e.to_string())?;
-                            if saved.contains("filer_path") || saved.contains("private-filer-") {
-                                return Err("filer path leaked to persisted configuration".into());
-                            }
-                            if !Workbench::persistence_path().is_some_and(|p| p.exists()) {
-                                return Err("layout not saved".into());
-                            }
-                            for t in &wb.tabs {
-                                t.primary_view.read(cx).session.shutdown();
-                            }
-                            return Ok(true);
+                        wb.explorer.folders.push(metroterm_session::SessionFolder {
+                            id: "user-test-folder".into(),
+                            name: "User folder".into(),
+                            parent_id: None,
+                            collapsed: false,
+                        });
+                        let mut user_profile = ConnectionProfile::local_default();
+                        user_profile.id = "user-test-profile".into();
+                        user_profile.name = "User profile".into();
+                        user_profile.folder_id = Some("user-test-folder".into());
+                        wb.explorer.profiles.push(user_profile);
+                        let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
+                            .join("private-filer-a");
+                        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+                        wb.filer.follow_terminal = false;
+                        wb.filer.navigate_to(&path);
+                        wb.filer_path_draft = wb.filer.current_dir.display().to_string();
+                        wb.tabs[0].title = "MOVED_PERSIST".into();
+                        if !wb.dock_panes.split_pane(DockZone::Left, 0)
+                            || !wb.dock_panes.move_panel_tab(
+                                (DockZone::Left, 0),
+                                DockPanelView::Explorer,
+                                (DockZone::Left, 1),
+                                None,
+                            )
+                        {
+                            return Err("cannot configure pane layout".into());
                         }
-                        _ => {}
+                        wb.new_window(window, cx);
+                        phase = 1;
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
+                    1 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        let path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap())
+                            .join("private-filer-b");
+                        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+                        wb.filer.follow_terminal = false;
+                        wb.filer.navigate_to(&path);
+                        wb.filer_path_draft = wb.filer.current_dir.display().to_string();
+                        wb.switch_window(0, window, cx);
+                        if !wb.filer.current_dir.ends_with("private-filer-a") {
+                            return Err("in-memory workspace filer path was not preserved".into());
+                        }
+                        let drag = TerminalTabDrag {
+                            id: wb.tabs[0].id.clone(),
+                            workspace: 0,
+                            label: "MOVED_PERSIST".into(),
+                            icon: IconName::Terminal,
+                            ui: wb.theme.ui,
+                            cursor_offset: point(px(0.0), px(0.0)),
+                        };
+                        wb.move_tab_to_workspace(&drag, 1, window, cx);
+                        if !wb.tabs.is_empty() {
+                            return Err("tab transfer failed".into());
+                        }
+                        wb.switch_window(1, window, cx);
+                        if !wb.filer.current_dir.ends_with("private-filer-b") {
+                            return Err(
+                                "second workspace filer path was not preserved in memory".into()
+                            );
+                        }
+                        wb.persist_workspaces();
+                        let saved = std::fs::read_to_string(Workbench::persistence_path().unwrap())
+                            .map_err(|e| e.to_string())?;
+                        if saved.contains("filer_path") || saved.contains("private-filer-") {
+                            return Err("filer path leaked to persisted configuration".into());
+                        }
+                        if !Workbench::persistence_path().is_some_and(|p| p.exists()) {
+                            return Err("layout not saved".into());
+                        }
+                        for t in &wb.tabs {
+                            t.primary_view.read(cx).session.shutdown();
+                        }
+                        return Ok(true);
                     }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("save workspaces");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("save workspaces");
 }
 
 #[test]
 #[ignore = "requires isolated X11 and real PTYs; follows save_multi_workspace_state in another process"]
 fn restore_multi_workspace_state_in_new_process() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            if !wb.explorer.folders.iter().any(|f| f.id == "user-test-folder" && f.name == "User folder")
-                                || !wb.explorer.profiles.iter().any(|p| p.id == "user-test-profile" && p.folder_id.as_deref() == Some("user-test-folder")) {
-                                return Err("existing user explorer data was not restored".into());
-                            }
-                            let start_dir = std::env::current_dir().map_err(|e| e.to_string())?;
-                            if wb.filer.current_dir != start_dir || wb.filer.follow_terminal {
-                                return Err(format!("active filer restored an old path or lost follow setting: {:?}", wb.filer.current_dir));
-                            }
-                            if wb.windows.first().and_then(|w| w.state.as_ref()).is_none_or(|s| s.filer.current_dir != start_dir || s.filer.follow_terminal) {
-                                return Err("inactive filer restored an old path or lost follow setting".into());
-                            }
-                            if wb.windows.len() != 2 || wb.current_window != 1 || wb.tabs.len() != 2
-                            {
-                                return Err(format!(
-                                    "wrong restored counts: {}, {}, {}",
-                                    wb.windows.len(),
-                                    wb.current_window,
-                                    wb.tabs.len()
-                                ));
-                            }
-                            if wb.tabs[wb.active_tab_idx].title != "MOVED_PERSIST" {
-                                return Err("active tab not restored".into());
-                            }
-                            let src = wb.windows[0].state.as_ref().ok_or("missing source")?;
-                            if !src.tabs.is_empty()
-                                || src.dock_panes.left.len() != 3
-                                || src.dock_panes.find_view(DockPanelView::Explorer)
-                                    != Some((DockZone::Left, 1))
-                            {
-                                return Err(
-                                    "source layout or moved tab restored incorrectly".into()
-                                );
-                            }
-                            if !wb
-                                .terminal_split
-                                .as_ref()
-                                .and_then(|t| t.group(&wb.tabs[wb.active_tab_idx].id))
-                                .is_some_and(|g| g.len() == 2)
-                            {
-                                return Err("destination group not restored".into());
-                            }
-                            if wb
-                                .tabs
-                                .iter()
-                                .all(|t| t.primary_view.read(cx).session.is_alive())
-                            {
-                                wb.tabs[wb.active_tab_idx]
-                                    .primary_view
-                                    .read(cx)
-                                    .session
-                                    .send_raw(b"printf 'RESTORED_%s\\n' WORKSPACE\n".to_vec());
-                                phase = 1;
-                            }
-                        }
-                        1 if wb.tabs[wb.active_tab_idx]
-                            .primary_view
-                            .read(cx)
-                            .snapshot
-                            .rows
+
+            update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match phase {
+                    0 => {
+                        if !wb
+                            .explorer
+                            .folders
                             .iter()
-                            .any(|r| r.text.contains("RESTORED_WORKSPACE")) =>
+                            .any(|f| f.id == "user-test-folder" && f.name == "User folder")
+                            || !wb.explorer.profiles.iter().any(|p| {
+                                p.id == "user-test-profile"
+                                    && p.folder_id.as_deref() == Some("user-test-folder")
+                            })
                         {
-                            wb.switch_window(0, window, cx);
-                            if !wb.tabs.is_empty() {
-                                return Err("source not empty after switch".into());
-                            }
-                            for w in &wb.windows {
-                                if let Some(s) = &w.state {
-                                    for t in &s.tabs {
-                                        t.primary_view.read(cx).session.shutdown();
-                                    }
+                            return Err("existing user explorer data was not restored".into());
+                        }
+                        let start_dir = std::env::current_dir().map_err(|e| e.to_string())?;
+                        if wb.filer.current_dir != start_dir || wb.filer.follow_terminal {
+                            return Err(format!(
+                                "active filer restored an old path or lost follow setting: {:?}",
+                                wb.filer.current_dir
+                            ));
+                        }
+                        if wb
+                            .windows
+                            .first()
+                            .and_then(|w| w.state.as_ref())
+                            .is_none_or(|s| {
+                                s.filer.current_dir != start_dir || s.filer.follow_terminal
+                            })
+                        {
+                            return Err(
+                                "inactive filer restored an old path or lost follow setting".into(),
+                            );
+                        }
+                        if wb.windows.len() != 2 || wb.current_window != 1 || wb.tabs.len() != 2 {
+                            return Err(format!(
+                                "wrong restored counts: {}, {}, {}",
+                                wb.windows.len(),
+                                wb.current_window,
+                                wb.tabs.len()
+                            ));
+                        }
+                        if wb.tabs[wb.active_tab_idx].title != "MOVED_PERSIST" {
+                            return Err("active tab not restored".into());
+                        }
+                        let src = wb.windows[0].state.as_ref().ok_or("missing source")?;
+                        if !src.tabs.is_empty()
+                            || src.dock_panes.left.len() != 3
+                            || src.dock_panes.find_view(DockPanelView::Explorer)
+                                != Some((DockZone::Left, 1))
+                        {
+                            return Err("source layout or moved tab restored incorrectly".into());
+                        }
+                        if !wb
+                            .terminal_split
+                            .as_ref()
+                            .and_then(|t| t.group(&wb.tabs[wb.active_tab_idx].id))
+                            .is_some_and(|g| g.len() == 2)
+                        {
+                            return Err("destination group not restored".into());
+                        }
+                        if wb
+                            .tabs
+                            .iter()
+                            .all(|t| t.primary_view.read(cx).session.is_alive())
+                        {
+                            wb.tabs[wb.active_tab_idx]
+                                .primary_view
+                                .read(cx)
+                                .session
+                                .send_raw(b"printf 'RESTORED_%s\\n' WORKSPACE\n".to_vec());
+                            phase = 1;
+                        }
+                    }
+                    1 if wb.tabs[wb.active_tab_idx]
+                        .primary_view
+                        .read(cx)
+                        .snapshot
+                        .rows
+                        .iter()
+                        .any(|r| r.text.contains("RESTORED_WORKSPACE")) =>
+                    {
+                        wb.switch_window(0, window, cx);
+                        if !wb.tabs.is_empty() {
+                            return Err("source not empty after switch".into());
+                        }
+                        for w in &wb.windows {
+                            if let Some(s) = &w.state {
+                                for t in &s.tabs {
+                                    t.primary_view.read(cx).session.shutdown();
                                 }
                             }
-                            return Ok(true);
                         }
-                        _ => {}
+                        return Ok(true);
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("restore workspaces");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("restore workspaces");
 }
 
 #[test]
 #[ignore = "requires isolated X11 and real PTYs"]
 fn workspace_transfer_blocks_sender_and_preserves_source_successor() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            let profile = wb.tabs[0].profile.clone();
-                            wb.spawn_tab_from_profile(profile, cx);
-                            phase = 1;
+
+            update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match phase {
+                    0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        let profile = wb.tabs[0].profile.clone();
+                        wb.spawn_tab_from_profile(profile, cx);
+                        phase = 1;
+                    }
+                    1 if wb.tabs.len() == 2
+                        && wb.tabs[1].primary_view.read(cx).session.is_alive() =>
+                    {
+                        wb.new_window(window, cx);
+                        phase = 2;
+                    }
+                    2 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        wb.switch_window(0, window, cx);
+                        let active = wb.tabs[1].id.clone();
+                        let successor = wb.tabs[0].id.clone();
+                        let entity = wb.tabs[1].primary_view.entity_id();
+                        let drag = TerminalTabDrag {
+                            id: active.clone(),
+                            workspace: 0,
+                            label: "PTY".into(),
+                            icon: IconName::Terminal,
+                            ui: wb.theme.ui,
+                            cursor_offset: point(px(0.0), px(0.0)),
+                        };
+                        wb.sender.selected_tab_ids.push(active.clone());
+                        wb.sender.is_running = true;
+                        wb.move_tab_to_workspace(&drag, 1, window, cx);
+                        if wb.tabs.len() != 2 {
+                            return Err("source Sender did not block transfer".into());
                         }
-                        1 if wb.tabs.len() == 2
-                            && wb.tabs[1].primary_view.read(cx).session.is_alive() =>
+                        wb.sender.is_running = false;
                         {
-                            wb.new_window(window, cx);
-                            phase = 2;
+                            let state = wb.windows[1].state.as_mut().unwrap();
+                            state.sender.is_running = true;
                         }
-                        2 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            wb.switch_window(0, window, cx);
-                            let active = wb.tabs[1].id.clone();
-                            let successor = wb.tabs[0].id.clone();
-                            let entity = wb.tabs[1].primary_view.entity_id();
-                            let drag = TerminalTabDrag {
-                                id: active.clone(),
-                                workspace: 0,
-                                label: "PTY".into(),
-                                icon: IconName::Terminal,
-                                ui: wb.theme.ui,
-                                cursor_offset: point(px(0.0), px(0.0)),
-                            };
-                            wb.sender.selected_tab_ids.push(active.clone());
-                            wb.sender.is_running = true;
-                            wb.move_tab_to_workspace(&drag, 1, window, cx);
-                            if wb.tabs.len() != 2 {
-                                return Err("source Sender did not block transfer".into());
-                            }
-                            wb.sender.is_running = false;
-                            {
-                                let state = wb.windows[1].state.as_mut().unwrap();
-                                state.sender.is_running = true;
-                            }
-                            wb.move_tab_to_workspace(&drag, 1, window, cx);
-                            if wb.tabs.len() != 2 {
-                                return Err("destination Sender did not block transfer".into());
-                            }
-                            {
-                                let state = wb.windows[1].state.as_mut().unwrap();
-                                state.sender.is_running = false;
-                                state.layout.theme_mode = MetroThemeMode::Light;
-                                state.layout.font_size_px = 20.0;
-                            }
-                            wb.move_tab_to_workspace(&drag, 1, window, cx);
-                            if wb.tabs.len() != 1
-                                || wb.tabs[wb.active_tab_idx].id != successor
-                                || wb.sender.selected_tab_ids.contains(&active)
-                            {
-                                return Err("source successor or Sender selection incorrect".into());
-                            }
-                            let dest = wb.windows[1].state.as_ref().unwrap();
-                            let moved = dest
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == active)
-                                .ok_or("target missing tab")?;
-                            let view = moved.primary_view.read(cx);
-                            if moved.primary_view.entity_id() != entity
-                                || !view.session.is_alive()
-                                || view.theme.mode != MetroThemeMode::Light
-                                || view.font_size_px != 20.0
-                            {
-                                return Err(
-                                    "moved entity or destination appearance incorrect".into()
-                                );
-                            }
-                            for t in &wb.tabs {
-                                t.primary_view.read(cx).session.shutdown();
-                            }
-                            for t in &dest.tabs {
-                                t.primary_view.read(cx).session.shutdown();
-                            }
-                            return Ok(true);
+                        wb.move_tab_to_workspace(&drag, 1, window, cx);
+                        if wb.tabs.len() != 2 {
+                            return Err("destination Sender did not block transfer".into());
                         }
-                        _ => {}
+                        {
+                            let state = wb.windows[1].state.as_mut().unwrap();
+                            state.sender.is_running = false;
+                            state.layout.theme_mode = MetroThemeMode::Light;
+                            state.layout.font_size_px = 20.0;
+                        }
+                        wb.move_tab_to_workspace(&drag, 1, window, cx);
+                        if wb.tabs.len() != 1
+                            || wb.tabs[wb.active_tab_idx].id != successor
+                            || wb.sender.selected_tab_ids.contains(&active)
+                        {
+                            return Err("source successor or Sender selection incorrect".into());
+                        }
+                        let dest = wb.windows[1].state.as_ref().unwrap();
+                        let moved = dest
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == active)
+                            .ok_or("target missing tab")?;
+                        let view = moved.primary_view.read(cx);
+                        if moved.primary_view.entity_id() != entity
+                            || !view.session.is_alive()
+                            || view.theme.mode != MetroThemeMode::Light
+                            || view.font_size_px != 20.0
+                        {
+                            return Err("moved entity or destination appearance incorrect".into());
+                        }
+                        for t in &wb.tabs {
+                            t.primary_view.read(cx).session.shutdown();
+                        }
+                        for t in &dest.tabs {
+                            t.primary_view.read(cx).session.shutdown();
+                        }
+                        return Ok(true);
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("workspace transfer guards");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("workspace transfer guards");
 }
 
 #[test]
 #[ignore = "requires isolated X11 and real local PTYs"]
 fn closing_background_workspace_requires_confirmation_and_keeps_current_session() {
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
             let mut old_session = None;
-            let mut outcome = Err("timed out".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            old_session = Some(wb.tabs[0].primary_view.read(cx).session.clone());
-                            wb.new_window(window, cx);
-                            phase = 1;
+
+            update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                match phase {
+                    0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        old_session = Some(wb.tabs[0].primary_view.read(cx).session.clone());
+                        wb.new_window(window, cx);
+                        phase = 1;
+                    }
+                    1 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        wb.ask_window_dialog(WindowDialog::Close(0), window, cx);
+                        wb.cancel_window_dialog(window, cx);
+                        if wb.windows.len() != 2 || !old_session.as_ref().unwrap().is_alive() {
+                            return Err("cancel closed background workspace".into());
                         }
-                        1 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            wb.ask_window_dialog(WindowDialog::Close(0), window, cx);
-                            wb.cancel_window_dialog(window, cx);
-                            if wb.windows.len() != 2 || !old_session.as_ref().unwrap().is_alive() {
-                                return Err("cancel closed background workspace".into());
-                            }
-                            wb.ask_window_dialog(WindowDialog::Close(0), window, cx);
-                            wb.submit_window_dialog(window, cx);
-                            if wb.windows.len() != 1
-                                || wb.current_window != 0
-                                || !wb.tabs[0].primary_view.read(cx).session.is_alive()
-                            {
-                                return Err(
-                                    "closing background workspace damaged active workspace".into(),
-                                );
-                            }
-                            phase = 2;
+                        wb.ask_window_dialog(WindowDialog::Close(0), window, cx);
+                        wb.submit_window_dialog(window, cx);
+                        if wb.windows.len() != 1
+                            || wb.current_window != 0
+                            || !wb.tabs[0].primary_view.read(cx).session.is_alive()
+                        {
+                            return Err(
+                                "closing background workspace damaged active workspace".into()
+                            );
                         }
-                        2 if !old_session.as_ref().unwrap().is_alive() => {
-                            wb.tabs[0].primary_view.read(cx).session.shutdown();
-                            return Ok(true);
-                        }
-                        _ => {}
+                        phase = 2;
                     }
-                    Ok(false)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
+                    2 if !old_session.as_ref().unwrap().is_alive() => {
+                        wb.tabs[0].primary_view.read(cx).session.shutdown();
+                        return Ok(true);
                     }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
-                    }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("background workspace close");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("background workspace close");
 }
 
 #[test]

@@ -38,19 +38,32 @@ fn decode_kitty_frame(
         "100" => 100,
         _ => return Err("EINVAL:unsupported pixel format"),
     };
-    let mut encoded = Vec::new();
+    // Gather the payload decode operates on. For `t=d` it is the base64-decoded
+    // image bytes; for `t=f` the decoded payload is a path whose regular-file
+    // contents are read (bounded) instead.
+    let mut payloads = Vec::with_capacity(frames.len());
     for frame in frames {
         let Some(h) = crate::media::KittyHeader::parse(frame) else {
             return Err("EINVAL:invalid chunk");
         };
-        let Ok(bytes) = STANDARD.decode(h.payload) else {
-            return Err("EINVAL:invalid base64");
-        };
-        if encoded.len().saturating_add(bytes.len()) > crate::media::MAX_ENCODED_BYTES {
-            return Err("E2BIG:image payload exceeds limit");
-        }
-        encoded.extend(bytes);
+        payloads.push(h.payload);
     }
+    // Lenient chunk-aware base64: chafa pads each chunk independently and may
+    // keep non-zero padding bits, kitty streams one continuous base64.
+    let Ok(encoded) = crate::media::kitty_decode_payload(&payloads) else {
+        return Err("EINVAL:invalid base64");
+    };
+    if encoded.len() > crate::media::MAX_ENCODED_BYTES {
+        return Err("E2BIG:image payload exceeds limit");
+    }
+    let encoded = match header.get(b't').unwrap_or("d") {
+        "d" => encoded,
+        "f" => {
+            let path = std::str::from_utf8(&encoded).map_err(|_| "EINVAL:invalid file path")?;
+            read_media_file(path).ok_or("EBADF:failed to read image file")?
+        }
+        _ => return Err("EACCES:only direct or file graphics data is allowed"),
+    };
     let decoded = if header.get(b'o') == Some("z") {
         let mut bytes = Vec::new();
         let cap = crate::media::MAX_PIXELS * 4;
@@ -107,6 +120,38 @@ fn decode_kitty_frame(
     };
     Ok((width, height, rgba))
 }
+
+/// Read the contents of a file named by a Kitty `t=f` transfer.
+///
+/// Only regular files are read, the read is bounded to the same wire budget as
+/// direct payloads, and pseudo-files under `/proc`, `/sys` and `/dev` are
+/// refused. Symlinks are followed (via `metadata`). Any failure maps to the
+/// protocol's single `EBADF` error so the client cannot probe the filesystem.
+fn read_media_file(path: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+
+    if path.is_empty()
+        || path.len() > 3072
+        || path.contains('\0')
+        || path.starts_with("/proc/")
+        || path.starts_with("/sys/")
+        || path.starts_with("/dev/")
+    {
+        return None;
+    }
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() || metadata.len() > crate::media::MAX_ENCODED_BYTES as u64 {
+        return None;
+    }
+    let mut buffer = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(crate::media::MAX_ENCODED_BYTES as u64 + 1)
+        .read_to_end(&mut buffer)
+        .ok()?;
+    (buffer.len() <= crate::media::MAX_ENCODED_BYTES).then_some(buffer)
+}
+
 static NEXT_IMAGE_GENERATION: AtomicU64 = AtomicU64::new(1);
 static NEXT_PLACEMENT: AtomicU64 = AtomicU64::new(1);
 
@@ -154,6 +199,9 @@ pub(super) struct ImageStore {
     kitty_assets: HashMap<u32, Arc<VtImagePixels>>,
     kitty_asset_bytes: usize,
     kitty_animations: HashMap<u32, KittyAnimation>,
+    /// Virtual image placements created with `U=1`, sized in cells `(cols, rows)`.
+    /// They are drawn only through U+10EEEE placeholder cells, not direct placements.
+    kitty_virtual: HashMap<u32, (u32, u32)>,
 }
 
 impl ImageStore {
@@ -268,6 +316,7 @@ impl ImageStore {
         if delete_asset {
             let remaining: HashSet<_> = self.placements.iter().filter_map(|p| p.kitty_id).collect();
             for id in previously_placed.difference(&remaining) {
+                self.kitty_virtual.remove(id);
                 if let Some(anim) = self.kitty_animations.remove(id) {
                     // The stored asset is frames[0]; every frame byte was
                     // counted once, so release the whole animation in one pass.
@@ -537,7 +586,8 @@ impl ImageStore {
         result
     }
     pub(super) fn visible(&self, grid: &Grid<Cell>, size: TerminalGridSize) -> Vec<VtImage> {
-        self.positioned(grid, size, grid.display_offset() as i32)
+        let mut images: Vec<VtImage> = self
+            .positioned(grid, size, grid.display_offset() as i32)
             .into_iter()
             .map(|(p, column, row)| VtImage {
                 pixels: p.image.clone(),
@@ -553,7 +603,183 @@ impl ImageStore {
                 source_width: p.image.width,
                 source_height: p.image.height,
             })
-            .collect()
+            .collect();
+        if !self.kitty_virtual.is_empty() {
+            self.push_placeholders(grid, size, &mut images);
+        }
+        images
+    }
+
+    /// Expand U+10EEEE Unicode-placeholder cells into per-cell image crops.
+    ///
+    /// A placeholder cell carries its image id in the truecolor foreground (low
+    /// 24 bits) and its row/column within the virtual placement via combining
+    /// diacritics, so each cell paints the matching slice of the shared image.
+    fn push_placeholders(
+        &self,
+        grid: &Grid<Cell>,
+        size: TerminalGridSize,
+        out: &mut Vec<VtImage>,
+    ) {
+        use alacritty_terminal::index::{Column, Point};
+
+        let offset = grid.display_offset() as i32;
+        let cell_w = u32::from(size.cell_width_px.max(1));
+        let cell_h = u32::from(size.cell_height_px.max(1));
+        for row in 0..usize::from(size.rows) {
+            let line = row as i32 - offset;
+            let mut prev: Option<PlaceholderPrev> = None;
+            for col in 0..usize::from(size.cols) {
+                let cell = &grid[Point::new(Line(line), Column(col))];
+                if cell.c != '\u{10EEEE}' {
+                    prev = None;
+                    continue;
+                }
+                let Some(low24) = placeholder_fg_id(cell) else {
+                    prev = None;
+                    continue;
+                };
+                let adjacent = prev
+                    .as_ref()
+                    .is_some_and(|p| p.low24 == low24 && p.col_pos + 1 == col as i32);
+                let Some((row_idx, col_idx, high)) = parse_placeholder_diacritics(
+                    cell.zerowidth().unwrap_or(&[]),
+                    prev.as_ref(),
+                    adjacent,
+                ) else {
+                    prev = None;
+                    continue;
+                };
+                let id = (high << 24) | low24;
+                let (Some(&(vc, vr)), Some(asset)) =
+                    (self.kitty_virtual.get(&id), self.kitty_assets.get(&id))
+                else {
+                    prev = None;
+                    continue;
+                };
+                if vc == 0 || vr == 0 || row_idx >= vr || col_idx >= vc {
+                    prev = None;
+                    continue;
+                }
+                let (iw, ih) = (asset.width, asset.height);
+                if iw == 0 || ih == 0 {
+                    prev = None;
+                    continue;
+                }
+                // Fit the image into the `vc`x`vr` cell rectangle preserving its
+                // aspect ratio (letterbox/pillarbox) instead of stretching it to
+                // fill, so a portrait is not squashed by the terminal's cell
+                // aspect. Each cell paints the slice of the fitted image under it.
+                let (cw, ch) = (cell_w as f32, cell_h as f32);
+                let (iwf, ihf) = (iw as f32, ih as f32);
+                let disp_w = vc as f32 * cw;
+                let disp_h = vr as f32 * ch;
+                let scale = (disp_w / iwf).min(disp_h / ihf);
+                if scale.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                    prev = None;
+                    continue;
+                }
+                let off_x = (disp_w - iwf * scale) / 2.0;
+                let off_y = (disp_h - ihf * scale) / 2.0;
+                let x0 = col_idx as f32 * cw;
+                let y0 = row_idx as f32 * ch;
+                let ix0 = x0.max(off_x);
+                let ix1 = (x0 + cw).min(off_x + iwf * scale);
+                let iy0 = y0.max(off_y);
+                let iy1 = (y0 + ch).min(off_y + ihf * scale);
+                if ix1 <= ix0 || iy1 <= iy0 {
+                    // A letterbox bar: this cell shows background, no image.
+                    prev = Some(PlaceholderPrev {
+                        low24,
+                        row: row_idx,
+                        col: col_idx,
+                        high,
+                        col_pos: col as i32,
+                    });
+                    continue;
+                }
+                let src_x = |x: f32| (((x - off_x) / scale) as u32).min(iw.saturating_sub(1));
+                let src_y = |y: f32| (((y - off_y) / scale) as u32).min(ih.saturating_sub(1));
+                let sx0 = src_x(ix0);
+                let sy0 = src_y(iy0);
+                let sx1 = (((ix1 - off_x) / scale).ceil() as u32).min(iw).max(sx0 + 1);
+                let sy1 = (((iy1 - off_y) / scale).ceil() as u32).min(ih).max(sy0 + 1);
+                let sw = sx1.saturating_sub(sx0).max(1).min(iw - sx0);
+                let sh = sy1.saturating_sub(sy0).max(1).min(ih - sy0);
+                out.push(VtImage {
+                    pixels: asset.clone(),
+                    layer: VtImageLayer::BelowText,
+                    viewport_col: col as i32,
+                    viewport_row: row as i32,
+                    cell_offset_x: (ix0 - x0).round().max(0.0) as u32,
+                    cell_offset_y: (iy0 - y0).round().max(0.0) as u32,
+                    pixel_width: (ix1 - ix0).round().max(1.0) as u32,
+                    pixel_height: (iy1 - iy0).round().max(1.0) as u32,
+                    source_x: sx0,
+                    source_y: sy0,
+                    source_width: sw,
+                    source_height: sh,
+                });
+                prev = Some(PlaceholderPrev {
+                    low24,
+                    row: row_idx,
+                    col: col_idx,
+                    high,
+                    col_pos: col as i32,
+                });
+            }
+        }
+    }
+}
+
+/// Previous placeholder cell in the current row, for diacritic inheritance.
+struct PlaceholderPrev {
+    low24: u32,
+    row: u32,
+    col: u32,
+    high: u32,
+    col_pos: i32,
+}
+
+/// The image id encoded in a placeholder cell's truecolor foreground (low 24 bits).
+fn placeholder_fg_id(cell: &Cell) -> Option<u32> {
+    use alacritty_terminal::vte::ansi::Color;
+    match cell.fg {
+        Color::Spec(rgb) => {
+            Some((u32::from(rgb.r) << 16) | (u32::from(rgb.g) << 8) | u32::from(rgb.b))
+        }
+        Color::Indexed(n) => Some(u32::from(n)),
+        Color::Named(_) => None,
+    }
+}
+
+/// Decode `(row, column, image-id high byte)` from a placeholder's combining
+/// diacritics, applying kitty's left-neighbor inheritance when they are omitted.
+fn parse_placeholder_diacritics(
+    zerowidth: &[char],
+    prev: Option<&PlaceholderPrev>,
+    adjacent: bool,
+) -> Option<(u32, u32, u32)> {
+    use crate::media::placeholder_diacritic_index as index_of;
+
+    let row = zerowidth.first().and_then(|c| index_of(*c));
+    let col = zerowidth.get(1).and_then(|c| index_of(*c));
+    let high = zerowidth.get(2).and_then(|c| index_of(*c));
+    let inherit_high = |prev: Option<&PlaceholderPrev>| match high {
+        Some(high) => high,
+        None if adjacent => prev.map_or(0, |p| p.high),
+        None => 0,
+    };
+    match (row, col) {
+        (Some(row), Some(col)) => Some((row, col, inherit_high(prev))),
+        (Some(row), None) => {
+            let prev = prev.filter(|_| adjacent)?;
+            Some((row, prev.col + 1, high.unwrap_or(prev.high)))
+        }
+        (None, _) => {
+            let prev = prev.filter(|_| adjacent)?;
+            Some((prev.row, prev.col + 1, high.unwrap_or(prev.high)))
+        }
     }
 }
 
@@ -743,7 +969,7 @@ impl AlacrittyCore {
                     .fields
                     .iter()
                     .enumerate()
-                    .any(|(key, v)| v.is_some() && !b"aiqpzCcrPQHV".contains(&(key as u8)))
+                    .any(|(key, v)| v.is_some() && !b"aiqpzCcrPQHVU".contains(&(key as u8)))
                 || !header.payload.is_empty()
             {
                 return unsupported(frames);
@@ -755,6 +981,19 @@ impl AlacrittyCore {
                 let term = self.terminal.lock();
                 self.images
                     .collect(term.primary_grid(), term.alternate_grid());
+            }
+            // A virtual placement (`U=1`) only records the cell rectangle used by
+            // Unicode placeholders; it creates no physical placement.
+            if header.get(b'U').is_some_and(|v| v == "1") {
+                if !self.images.kitty_assets.contains_key(&id) {
+                    return answer("ENOENT:image not found");
+                }
+                if let (Some(cols), Some(rows)) = (header.number(b'c'), header.number(b'r')) {
+                    if cols > 0 && rows > 0 {
+                        self.images.kitty_virtual.insert(id, (cols, rows));
+                    }
+                }
+                return answer("OK");
             }
             let Some(image) = self.images.kitty_assets.get(&id).cloned() else {
                 return answer("ENOENT:image not found");
@@ -928,7 +1167,7 @@ impl AlacrittyCore {
                 .fields
                 .iter()
                 .enumerate()
-                .any(|(key, v)| v.is_some() && !b"aiqfsvmotCzcrp".contains(&(key as u8)))
+                .any(|(key, v)| v.is_some() && !b"aiqfsvmotCzcrpU".contains(&(key as u8)))
         {
             return unsupported(frames);
         }
@@ -954,6 +1193,53 @@ impl AlacrittyCore {
             Err(message) => return answer(message),
         };
         if action == "q" {
+            return answer("OK");
+        }
+        // `U=1`: store the decoded image as an asset and record its cell
+        // rectangle for Unicode placeholders; create no physical placement.
+        if header.get(b'U').is_some_and(|v| v == "1") {
+            let Some(id) = id else {
+                return answer("EINVAL:missing image identifier");
+            };
+            let replaced_asset = self
+                .images
+                .kitty_assets
+                .get(&id)
+                .map_or(0, |image| image.bgra.len());
+            if !self.images.kitty_assets.contains_key(&id)
+                && self.images.kitty_assets.len() >= MAX_PLACEMENTS
+            {
+                return answer("E2BIG:graphics storage limit");
+            }
+            if self
+                .images
+                .bytes
+                .saturating_add(self.images.kitty_asset_bytes.saturating_sub(replaced_asset))
+                .saturating_add(rgba.len())
+                > MAX_STORED_BYTES
+            {
+                return answer("E2BIG:graphics storage limit");
+            }
+            self.images.remove_kitty(id, None, true);
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            let image = Arc::new(VtImagePixels {
+                generation: NEXT_IMAGE_GENERATION.fetch_add(1, Ordering::Relaxed),
+                width,
+                height,
+                bgra: rgba.into_boxed_slice(),
+            });
+            self.images.kitty_asset_bytes += image.bgra.len();
+            self.images.kitty_assets.insert(id, image);
+            match (header.number(b'c'), header.number(b'r')) {
+                (Some(cols), Some(rows)) if cols > 0 && rows > 0 => {
+                    self.images.kitty_virtual.insert(id, (cols, rows));
+                }
+                _ => {
+                    self.images.kitty_virtual.remove(&id);
+                }
+            }
             return answer("OK");
         }
         let cells = |key, cell_px: u16, natural| -> Option<u32> {
@@ -1173,6 +1459,23 @@ mod tests {
             (4, 1)
         );
     }
+    #[test]
+    fn kitty_frame_decodes_chafa_padded_chunks_with_noncanonical_bits() {
+        // `chafa -f kitty` encodes every chunk as its own base64 ending in `=`
+        // padding, and the final symbol may keep non-zero padding bits (`+fP=`
+        // decodes to f9 f3; kitty and Python accept it). 2x1 f=24 needs 6
+        // payload bytes: 4 in a padded chunk + 2 in a non-canonical one.
+        let frames = vec![
+            b"a=t,f=24,s=2,v=1,m=1;AQIDBA==".to_vec(),
+            b"m=0;+fP=".to_vec(),
+        ];
+        let header = crate::media::KittyHeader::parse(&frames[0]).unwrap();
+        let (width, height, rgba) =
+            decode_kitty_frame(&header, &frames).expect("chafa chunked payload");
+        assert_eq!((width, height), (2, 1));
+        assert_eq!(rgba, [1, 2, 3, 255, 4, 0xf9, 0xf3, 255]);
+    }
+
     #[test]
     fn kitty_relative_chains_reject_cycles_and_follow_deletion() {
         let mut vt = term();

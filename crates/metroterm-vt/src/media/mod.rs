@@ -1,6 +1,8 @@
 //! Bounded codecs for untrusted terminal image sequences.
 //!
-//! Bounded inline image codecs. Local file and shared-memory access are disabled.
+//! Bounded inline image codecs. Kitty file transfers read regular local files
+//! within a strict size budget; shared-memory and temporary-file access are
+//! disabled.
 mod control;
 mod framer;
 mod image;
@@ -13,7 +15,8 @@ pub use framer::{Frame, ImageFramer, ImageProtocol};
 pub use image::{VtImage, VtImageLayer, VtImagePixels};
 pub use iterm::{Dimension, InlineImage, InlineOptions, decode_inline};
 pub(crate) use kitty::{
-    GateResult, Header as KittyHeader, KittyGate, reply as kitty_reply, unsupported,
+    GateResult, Header as KittyHeader, KittyGate, decode_payload as kitty_decode_payload,
+    placeholder_diacritic_index, reply as kitty_reply, unsupported,
 };
 pub(crate) use translate::{PreparedImage, prepare};
 

@@ -179,6 +179,10 @@ pub struct ConnectionProfile {
     pub port: u16,
     pub username: String,
     pub shell: Option<String>,
+    /// Terminal type reported as `TERM` to the spawned program. `None` or an
+    /// empty value uses `xterm-256color`.
+    #[serde(default)]
+    pub term: Option<String>,
     pub initial_cwd: Option<PathBuf>,
     pub proxy: ProxySpec,
     /// Proxy login name only; its password is requested per connection and never serialized.
@@ -251,6 +255,7 @@ impl ConnectionProfile {
             port: 0,
             username,
             shell: Some(shell),
+            term: None,
             initial_cwd: dirs::home_dir(),
             proxy: ProxySpec::None,
             proxy_username: None,
@@ -269,10 +274,20 @@ impl ConnectionProfile {
         }
     }
 
+    /// Effective `TERM` value: the configured non-empty value, otherwise the
+    /// built-in `xterm-256color` default.
+    #[must_use]
+    pub fn term_name(&self) -> &str {
+        self.term
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("xterm-256color")
+    }
+
     /// Refresh Explorer metadata without changing the identity or connection settings
     /// of an already-open terminal. Reopening the profile uses the new settings.
-    pub fn sync_display_metadata_from(&mut self, saved: &Self) {
-        if self.id == saved.id {
+    pub fn sync_display_metadata_from(&mut self, saved: &Self) {        if self.id == saved.id {
             self.name.clone_from(&saved.name);
             self.folder_id.clone_from(&saved.folder_id);
             self.favorite = saved.favorite;
@@ -1204,7 +1219,7 @@ impl TerminalSessionHandle {
         )
     }
 
-    /// Like [`Self::spawn_with_initial_password`], but also supplies passwords
+    /// Like `Self::spawn_with_initial_password`, but also supplies passwords
     /// typed in the connection form for individual jump hops. Each is matched to
     /// its hop by endpoint and answers that hop's first password attempt; secrets
     /// live only in the worker and are never written to the profile.
@@ -1605,7 +1620,7 @@ impl TerminalSessionHandle {
         if !self.is_alive() || self.profile.transport != TransportKind::Ssh {
             return None;
         }
-        let trust = dirs::home_dir()?.join(".metrotermGpu").join("ssh");
+        let trust = dirs::home_dir()?.join(".metroterm").join("ssh");
         let key = ssh_pool::PoolKey::new(&self.profile, &trust);
         ssh_pool::for_owner(&key, &self.input_epoch)
     }
@@ -1682,10 +1697,6 @@ impl TerminalSessionHandle {
 
     pub fn apply_scheme(&self, scheme: TerminalScheme) {
         self.send_control(SessionCommand::ApplyScheme(scheme));
-    }
-
-    pub fn clear_screen(&self) {
-        self.send_control(SessionCommand::ClearScreen);
     }
 
     pub fn clear_scrollback(&self) {
@@ -2101,6 +2112,7 @@ fn open_transport(
             generation,
             events,
             size,
+            profile.term_name().to_owned(),
             profile.proxy.clone(),
             proxy_auth,
         ))),
@@ -2835,8 +2847,15 @@ type OpenedPty = (
     shell_integration::InjectionDir,
 );
 
-fn open_local_pty(profile: &ConnectionProfile, size: TerminalGridSize) -> Result<OpenedPty> {
-    let pty_system = native_pty_system();
+/// Terminal types that implement the Kitty graphics protocol. Claude Code needs
+/// an explicit opt-in before it draws images there, so callers export its force
+/// variable when one of these is selected.
+fn term_is_kitty_like(term: &str) -> bool {
+    let term = term.trim();
+    term.eq_ignore_ascii_case("xterm-kitty") || term.eq_ignore_ascii_case("xterm-ghostty")
+}
+
+fn open_local_pty(profile: &ConnectionProfile, size: TerminalGridSize) -> Result<OpenedPty> {    let pty_system = native_pty_system();
     let pair = pty_system.openpty(PtySize {
         rows: size.rows,
         cols: size.cols,
@@ -2877,10 +2896,17 @@ fn open_local_pty(profile: &ConnectionProfile, size: TerminalGridSize) -> Result
             cmd.cwd(cwd);
         }
     }
-    cmd.env("TERM", "xterm-256color");
+    cmd.env("TERM", profile.term_name());
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "MetroTerm");
     cmd.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+    // Claude Code 2.x only takes its experimental Kitty image path when this
+    // opt-in variable is set, even when `TERM` advertises a Kitty/Ghostty
+    // terminal. Export it for those types so images (e.g. the cc-skin-pro
+    // portrait) render; the variable is ignored by other programs.
+    if term_is_kitty_like(profile.term_name()) {
+        cmd.env("CLAUDE_CODE_FORCE_TERMINAL_IMAGES", "1");
+    }
 
     pty_io::make_nonblocking(pair.master.as_ref())?;
     let reader = pair.master.try_clone_reader()?;
@@ -2932,6 +2958,32 @@ mod tests {
             request.push(byte[0]);
         }
         request
+    }
+
+    #[test]
+    fn profile_term_defaults_and_round_trips() {
+        let profile = ConnectionProfile::local_default();
+        assert_eq!(profile.term_name(), "xterm-256color");
+        let mut custom = profile.clone();
+        custom.term = Some("  xterm-kitty  ".into());
+        assert_eq!(custom.term_name(), "xterm-kitty");
+        custom.term = Some(String::new());
+        assert_eq!(custom.term_name(), "xterm-256color");
+
+        // Profiles saved before TERM existed still deserialize (term -> None).
+        let mut json = serde_json::to_value(&profile).unwrap();
+        json.as_object_mut().unwrap().remove("term");
+        let old: ConnectionProfile = serde_json::from_value(json).unwrap();
+        assert_eq!(old.term, None);
+        assert_eq!(old.term_name(), "xterm-256color");
+    }
+
+    #[test]
+    fn kitty_terminal_types_force_terminal_images() {
+        assert!(term_is_kitty_like("xterm-kitty"));
+        assert!(term_is_kitty_like("xterm-ghostty"));
+        assert!(!term_is_kitty_like("xterm-256color"));
+        assert!(!term_is_kitty_like("screen-256color"));
     }
 
     #[test]

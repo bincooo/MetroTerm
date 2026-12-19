@@ -36,10 +36,12 @@ pub(super) struct Telnet {
     received_cr: bool,
     pending_cr: bool,
     size: TerminalGridSize,
+    /// Terminal type answered to a `TERMINAL-TYPE` subnegotiation.
+    term: Vec<u8>,
 }
 
 impl Telnet {
-    pub(super) fn new(size: TerminalGridSize) -> Self {
+    pub(super) fn new(size: TerminalGridSize, term: String) -> Self {
         Self {
             state: State::Data,
             sub_option: 0,
@@ -50,6 +52,7 @@ impl Telnet {
             received_cr: false,
             pending_cr: false,
             size,
+            term: term.into_bytes(),
         }
     }
     pub(super) fn server_echo(&self) -> bool {
@@ -211,7 +214,7 @@ impl Telnet {
                             && self.sub == [1]
                         {
                             replies.extend([IAC, SB, TERMINAL_TYPE, 0]);
-                            replies.extend(b"xterm-256color");
+                            replies.extend_from_slice(&self.term);
                             replies.extend([IAC, SE]);
                         }
                         self.sub.clear();
@@ -233,11 +236,14 @@ mod tests {
     use super::*;
     #[test]
     fn fragmented_negotiations_escape_and_resize() {
-        let mut t = Telnet::new(TerminalGridSize {
-            cols: 255,
-            rows: 24,
-            ..TerminalGridSize::default()
-        });
+        let mut t = Telnet::new(
+            TerminalGridSize {
+                cols: 255,
+                rows: 24,
+                ..TerminalGridSize::default()
+            },
+            "xterm-256color".into(),
+        );
         let mut output = Vec::new();
         let mut replies = Vec::new();
         for b in [
@@ -317,7 +323,7 @@ mod tests {
     }
     #[test]
     fn nvt_carriage_return_and_binary_are_separate_directions() {
-        let mut t = Telnet::new(TerminalGridSize::default());
+        let mut t = Telnet::new(TerminalGridSize::default(), "xterm-256color".into());
         assert_eq!(
             t.encode_input(b"a\rb\r\nc\nd\xff"),
             b"a\r\0b\r\nc\r\nd\xff\xff"
@@ -341,12 +347,27 @@ mod tests {
     }
     #[test]
     fn oversized_subnegotiation_is_discarded_and_parser_recovers() {
-        let mut t = Telnet::new(TerminalGridSize::default());
+        let mut t = Telnet::new(TerminalGridSize::default(), "xterm-256color".into());
         t.receive(&[IAC, DO, TERMINAL_TYPE]);
         t.receive(&[IAC, SB, TERMINAL_TYPE]);
         t.receive(&vec![1; MAX_SUBNEGOTIATION + 100]);
         let (out, replies) = t.receive(&[IAC, SE, b'z']);
         assert_eq!(out, b"z");
         assert!(replies.is_empty());
+    }
+    #[test]
+    fn terminal_type_answer_uses_configured_term() {
+        let mut t = Telnet::new(TerminalGridSize::default(), "xterm-kitty".into());
+        t.receive(&[IAC, DO, TERMINAL_TYPE]);
+        let (_, replies) = t.receive(&[IAC, SB, TERMINAL_TYPE, 1, IAC, SE]);
+        assert_eq!(
+            replies,
+            [
+                vec![IAC, SB, TERMINAL_TYPE, 0],
+                b"xterm-kitty".to_vec(),
+                vec![IAC, SE]
+            ]
+            .concat()
+        );
     }
 }

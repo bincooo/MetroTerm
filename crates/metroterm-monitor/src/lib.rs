@@ -308,27 +308,6 @@ pub enum ProcessSignal {
     Kill,
 }
 
-/// Sends `SIGTERM` or `SIGKILL` to a local PID on Unix platforms.
-pub fn send_signal(pid: u32, sig: ProcessSignal) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        let raw_sig = match sig {
-            ProcessSignal::Terminate => libc::SIGTERM,
-            ProcessSignal::Kill => libc::SIGKILL,
-        };
-        let rc = unsafe { libc::kill(pid as libc::pid_t, raw_sig) };
-        if rc == 0 {
-            Ok(())
-        } else {
-            Err(std::io::Error::last_os_error().to_string())
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (pid, sig);
-        Err("signals supported on Unix targets".to_owned())
-    }
-}
 
 /// Return the command line of the same process that was sampled, not a reused PID.
 pub fn process_command_line(pid: u32, start_ticks: u64) -> Result<String, String> {

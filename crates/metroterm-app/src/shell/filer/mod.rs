@@ -56,7 +56,11 @@ impl Workbench {
             self.filer_row_context = None;
             if matches!(
                 self.active_popover,
-                Some(FloatingPopover::FilerMore | FloatingPopover::FilerRowContext)
+                Some(
+                    FloatingPopover::FilerMore
+                        | FloatingPopover::FilerRowContext
+                        | FloatingPopover::FilerBlankContext,
+                )
             ) {
                 self.active_popover = None;
             }
@@ -565,15 +569,7 @@ impl Workbench {
                 }),
             )
             .child(
-                div()
-                    .w(px(390.0))
-                    .max_w_full()
-                    .bg(to_hsla(ui.menu_bg))
-                    .border_1()
-                    .border_color(to_hsla(ui.window_border))
-                    .shadow(Self::floating_menu_shadows(ui))
-                    .flex()
-                    .flex_col()
+                dialogs::modal_card(ui, 390.0)
                     .child(create_dialog_embedded_titlebar(
                         ui,
                         tr("Files"),

@@ -7,7 +7,7 @@
 //! - Pixel-aligned `[HH:MM:SS] + line_number` gutter sharing exact `cell_h` and `ShapedLine::paint` metrics
 //! - Full SGR / X10 / UTF-8 / urxvt mouse click, drag, release & wheel forwarding (`top`, `htop`, `vim`, `tmux`)
 
-pub mod box_drawing;
+pub(crate) mod box_drawing;
 pub mod metrics;
 pub mod render;
 
@@ -30,7 +30,7 @@ use gpui::{
     FontFallbacks, FontStyle, FontWeight, GlobalElementId, InspectorElementId, InteractiveElement,
     IntoElement, KeyDownEvent, KeyUpEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ScrollDelta, ScrollEvent,
-    SharedString, StatefulInteractiveElement, Style, Styled, TextAlign, TextRun, Window, canvas,
+    SharedString, StatefulInteractiveElement, Style, Styled, TextAlign, TextRun, Window,
     div, fill, point, prelude::FluentBuilder, px, relative, size,
 };
 use history::History;
@@ -45,7 +45,8 @@ use metroterm_workspace::GutterMode;
 use prompt::InputLine;
 
 pub use metrics::{
-    BUNDLED_TERMINAL_FONT_FAMILY, CellMetrics, DEFAULT_TERMINAL_FONT_LIGATURES, StrideSegment,
+    BUNDLED_NERD_FONT_FAMILY, BUNDLED_TERMINAL_FONT_FAMILY, CellMetrics,
+    DEFAULT_TERMINAL_FONT_LIGATURES, StrideSegment,
     aligned_run_position_y, build_terminal_fallback_list, enumerate_terminal_fonts,
     measure_terminal_cell_metrics, pixel_snap_bounds, register_bundled_terminal_fonts,
     resolve_monospace_font, resolve_terminal_font_stack, segment_run_by_stride,
@@ -483,9 +484,9 @@ pub struct TerminalView {
     accepted_at_revision: Option<u64>,
 }
 
-/// One step of the prompt-transition state machine driven by [`TerminalView::observe_prompt`].
+/// One step of the prompt-transition state machine driven by `TerminalView::observe_prompt`.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Capture {
+pub enum Capture {
     /// Left the prompt with this command text; remember it until the next prompt.
     SeedPending(String),
     /// Returned to the prompt; commit the pending command with its cwd/exit code.
@@ -498,7 +499,7 @@ pub(crate) enum Capture {
 ///
 /// Leaving the prompt (a submit) seeds the pending command from the last input
 /// line; returning to the prompt ends the command. Every other transition is a no-op.
-pub(crate) fn capture_step(
+pub fn capture_step(
     was_at_prompt: bool,
     now_at_prompt: bool,
     last_text: Option<&str>,
@@ -547,7 +548,7 @@ fn clip_abs_selection(
 }
 
 /// Whether the `METROTERM_KEY_DEBUG` diagnostic log is enabled.
-pub(crate) fn key_debug_enabled() -> bool {
+pub fn key_debug_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("METROTERM_KEY_DEBUG").is_some())
 }
@@ -1220,11 +1221,6 @@ impl TerminalView {
         self.snapshot.prompt.at_prompt
     }
 
-    /// Shell prompt / command lifecycle captured from OSC 133/633 marks.
-    #[must_use]
-    pub fn prompt_state(&self) -> &metroterm_vt::PromptState {
-        &self.snapshot.prompt
-    }
 
     pub fn copy_selection(&self, cx: &mut Context<Self>) -> bool {
         if let Some(text) = self.selected_text() {
@@ -1438,26 +1434,28 @@ impl TerminalView {
     /// [`render::images::image_bounds`] maps them straight onto the grid (do not
     /// use the absolute-scrollback `image_rect` here).
     #[must_use]
-    pub(crate) fn image_placements(
+    pub fn image_placements(
         &self,
         geom: &render::element::CellGeom,
-    ) -> Vec<(
-        metroterm_vt::media::VtImageLayer,
-        Bounds<Pixels>,
-        Arc<gpui::RenderImage>,
-    )> {
+        scale_factor: f32,
+    ) -> Vec<render::images::ImagePlacement> {
         self.snapshot
             .images
             .iter()
             .filter_map(|image| {
                 let texture = self.image_cache.get(&image.pixels.generation)?;
-                let bounds = render::images::image_bounds(
+                let texture_size = texture.size(0);
+                let (dest, whole) = render::images::image_dest_and_source(
                     geom,
                     image,
                     self.snapshot.size.cell_width_px,
                     self.snapshot.size.cell_height_px,
+                    texture_size.width.0 as f32,
+                    texture_size.height.0 as f32,
+                    (texture_size.width.0 as f32 - image.pixels.width as f32) / 2.0,
+                    scale_factor,
                 )?;
-                Some((image.layer, bounds, Arc::clone(texture)))
+                Some((image.layer, dest, whole, Arc::clone(texture)))
             })
             .collect()
     }
@@ -2809,26 +2807,17 @@ impl Render for TerminalView {
         // Upload any image the cache does not hold yet. GPUI's atlas uses
         // linear filtering; without a replicated border, scaling a 1px Kitty
         // image blends it with transparent neighboring atlas texels. Pad every
-        // edge before uploading.
+        // edge before uploading — a ring wide enough that the sampler's
+        // half-texel bleed (or a backend tile/padding misalignment of a couple
+        // of texels) can only touch a copy of the image's own edge, never the
+        // atlas gutter, which would grey out the edge row and column.
         let upload = |pixels: &metroterm_vt::media::VtImagePixels| {
-            let padded_w = pixels.width.checked_add(2)?;
-            let padded_h = pixels.height.checked_add(2)?;
-            if pixels.width == 0 || pixels.height == 0 {
-                return None;
-            }
-            let row_bytes = usize::try_from(pixels.width).ok()?.checked_mul(4)?;
-            let padded_row = usize::try_from(padded_w).ok()?.checked_mul(4)?;
-            let mut padded = vec![0; padded_row.checked_mul(usize::try_from(padded_h).ok()?)?];
-            for y in 0..usize::try_from(padded_h).ok()? {
-                let source_y = y
-                    .saturating_sub(1)
-                    .min(usize::try_from(pixels.height).ok()? - 1);
-                let src = &pixels.bgra[source_y * row_bytes..(source_y + 1) * row_bytes];
-                let dst = &mut padded[y * padded_row..(y + 1) * padded_row];
-                dst[..4].copy_from_slice(&src[..4]);
-                dst[4..4 + row_bytes].copy_from_slice(src);
-                dst[4 + row_bytes..].copy_from_slice(&src[row_bytes - 4..]);
-            }
+            let (padded_w, padded_h, padded) = render::images::pad_bgra_for_atlas(
+                pixels.width,
+                pixels.height,
+                &pixels.bgra,
+                render::images::ATLAS_PADDING_RING,
+            )?;
             let buffer = image::RgbaImage::from_raw(padded_w, padded_h, padded)?;
             Some(Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
                 buffer,
@@ -3303,49 +3292,6 @@ fn scale_alpha(color: ColorRgba, alpha: u8) -> ColorRgba {
     color.with_alpha((u16::from(color.a) * u16::from(alpha) / 255).min(255) as u8)
 }
 
-/// Renders a crisp `0px` sparkline using GPUI `canvas` for the Right Panel Host Monitor.
-pub fn sparkline_canvas(
-    samples: Vec<f32>,
-    stroke_color: ColorRgba,
-    bg_color: ColorRgba,
-    border_color: ColorRgba,
-) -> impl IntoElement {
-    div()
-        .w_full()
-        .h(px(42.0))
-        .bg(to_hsla(bg_color))
-        .border_1()
-        .border_color(to_hsla(border_color))
-        .child(
-            canvas(
-                move |_bounds, _window, _cx| samples,
-                move |bounds: Bounds<Pixels>, samples: Vec<f32>, window: &mut Window, _cx| {
-                    if samples.is_empty() {
-                        return;
-                    }
-                    let count = samples.len();
-                    let col_w = bounds.size.width / (count as f32);
-                    let fill_hsla = to_hsla(stroke_color.with_alpha(0x44));
-                    let top_hsla = to_hsla(stroke_color);
-                    for (idx, val) in samples.iter().enumerate() {
-                        let ratio = (*val / 100.0).clamp(0.03, 1.0);
-                        let bar_h = bounds.size.height * ratio;
-                        let x = bounds.origin.x + col_w * (idx as f32);
-                        let y = bounds.origin.y + bounds.size.height - bar_h;
-                        window.paint_quad(fill(
-                            Bounds::new(point(x, y), size(col_w.max(px(1.5)), bar_h)),
-                            fill_hsla,
-                        ));
-                        window.paint_quad(fill(
-                            Bounds::new(point(x, y), size(col_w.max(px(1.5)), px(2.0))),
-                            top_hsla,
-                        ));
-                    }
-                },
-            )
-            .size_full(),
-        )
-}
 
 #[cfg(test)]
 mod view_tests {

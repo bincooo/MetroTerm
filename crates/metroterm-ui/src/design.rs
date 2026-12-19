@@ -82,22 +82,6 @@ impl MetroDesignColors {
     }
 }
 
-/// Theme-independent, logical-pixel geometry for the shared component system.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MetroDesignMetrics {
-    pub corner_radius: f32,
-    pub space_tight: f32,
-    pub space_related: f32,
-    pub space_group: f32,
-    pub compact_control_height: f32,
-    pub segmented_height: f32,
-    pub menu_row_height: f32,
-    pub select_gap: f32,
-    pub compact_shadow_inset: f32,
-    pub dialog_title_height: f32,
-    pub dialog_footer_height: f32,
-    pub dialog_horizontal_inset: f32,
-}
 
 /// Segmented single-choice track height in logical pixels.
 pub const METRO_SEGMENTED_HEIGHT: f32 = 28.0;
@@ -107,24 +91,6 @@ pub const METRO_DIALOG_FOOTER_HEIGHT: f32 = 44.0;
 /// Horizontal padding in dialog content and footer.
 pub const METRO_DIALOG_HORIZONTAL_INSET: f32 = 20.0;
 
-impl Default for MetroDesignMetrics {
-    fn default() -> Self {
-        Self {
-            corner_radius: 0.0,
-            space_tight: crate::METRO_SPACE_TIGHT,
-            space_related: crate::METRO_SPACE_RELATED,
-            space_group: crate::METRO_SPACE_GROUP,
-            compact_control_height: crate::METRO_COMPACT_FORM_HEIGHT,
-            segmented_height: METRO_SEGMENTED_HEIGHT,
-            menu_row_height: crate::METRO_MENU_ROW_HEIGHT,
-            select_gap: crate::METRO_SELECT_GAP,
-            compact_shadow_inset: crate::METRO_COMPACT_SHADOW_INSET,
-            dialog_title_height: METRO_DIALOG_TITLE_HEIGHT,
-            dialog_footer_height: METRO_DIALOG_FOOTER_HEIGHT,
-            dialog_horizontal_inset: METRO_DIALOG_HORIZONTAL_INSET,
-        }
-    }
-}
 
 /// Reusable UI design variables, resolved from a theme or an existing palette.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,6 +110,42 @@ impl MetroDesignTokens {
         Self {
             colors: MetroDesignColors::from_ui(ui),
             metrics: MetroDesignMetrics::default(),
+        }
+    }
+}
+
+/// Theme-independent, logical-pixel geometry for the shared component system.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MetroDesignMetrics {
+    pub corner_radius: f32,
+    pub space_tight: f32,
+    pub space_related: f32,
+    pub space_group: f32,
+    pub compact_control_height: f32,
+    pub segmented_height: f32,
+    pub menu_row_height: f32,
+    pub select_gap: f32,
+    pub compact_shadow_inset: f32,
+    pub dialog_title_height: f32,
+    pub dialog_footer_height: f32,
+    pub dialog_horizontal_inset: f32,
+}
+
+impl Default for MetroDesignMetrics {
+    fn default() -> Self {
+        Self {
+            corner_radius: 0.0,
+            space_tight: crate::METRO_SPACE_TIGHT,
+            space_related: crate::METRO_SPACE_RELATED,
+            space_group: crate::METRO_SPACE_GROUP,
+            compact_control_height: crate::METRO_COMPACT_FORM_HEIGHT,
+            segmented_height: METRO_SEGMENTED_HEIGHT,
+            menu_row_height: crate::METRO_MENU_ROW_HEIGHT,
+            select_gap: crate::METRO_SELECT_GAP,
+            compact_shadow_inset: crate::METRO_COMPACT_SHADOW_INSET,
+            dialog_title_height: METRO_DIALOG_TITLE_HEIGHT,
+            dialog_footer_height: METRO_DIALOG_FOOTER_HEIGHT,
+            dialog_horizontal_inset: METRO_DIALOG_HORIZONTAL_INSET,
         }
     }
 }

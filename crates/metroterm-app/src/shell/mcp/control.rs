@@ -104,7 +104,7 @@ fn config_path() -> Result<std::path::PathBuf, String> {
     let home = std::env::var_os("HOME")
         .filter(|s| !s.is_empty())
         .ok_or("HOME is unavailable")?;
-    Ok(std::path::PathBuf::from(home).join(".metrotermGpu/mcp.json"))
+    Ok(std::path::PathBuf::from(home).join(".metroterm/mcp.json"))
 }
 pub(in crate::shell) fn load_config() -> Result<McpConfig, String> {
     // The `settings.json` `mcp` section wins; `mcp.json` remains the fallback

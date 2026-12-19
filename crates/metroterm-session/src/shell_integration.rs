@@ -791,10 +791,10 @@ pub struct Injection {
 /// early failure while building the PTY also drops it, so a spawn that never
 /// reaches the shell does not leave the directory behind.
 #[derive(Debug, Default)]
-pub(crate) struct InjectionDir(Option<PathBuf>);
+pub struct InjectionDir(Option<PathBuf>);
 
 impl InjectionDir {
-    pub(crate) fn new(dir: Option<PathBuf>) -> Self {
+    pub fn new(dir: Option<PathBuf>) -> Self {
         Self(dir)
     }
 }
@@ -829,7 +829,7 @@ fn login_shell() -> String {
 
 const ZDOTDIR_PREFIX: &str = "metroterm-zdotdir-";
 
-pub(crate) fn is_our_zdotdir(path: &str) -> bool {
+pub fn is_our_zdotdir(path: &str) -> bool {
     Path::new(path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -878,7 +878,7 @@ fn shell_kind(program: Option<&str>) -> Option<ShellKind> {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn wsl_distro(args: &[String]) -> Option<String> {
+pub fn wsl_distro(args: &[String]) -> Option<String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--distribution" || a == "-d" {
@@ -1399,7 +1399,7 @@ pub fn setup(program: Option<&str>, args: &[String], has_custom_args: bool) -> O
 /// scratch, and because a builder with no argv yet — `is_default_prog()` is
 /// true whenever no argument was ever pushed — cannot accept arguments until
 /// it is rebuilt around that program.
-pub(crate) fn apply_shell_integration(
+pub fn apply_shell_integration(
     cmd: &mut CommandBuilder,
     resolved_program: &str,
     injection: &Injection,

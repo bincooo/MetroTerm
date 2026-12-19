@@ -1,26 +1,9 @@
 //! Native text input / IME bridge for the workbench and its dialog windows.
 use super::*;
-use gpui::{ElementInputHandler, EntityInputHandler, UTF16Selection};
+use gpui::{EntityInputHandler, UTF16Selection};
 use std::ops::Range;
 
-pub(in crate::shell) fn anchor<V: EntityInputHandler>(
-    view: Entity<V>,
-    focus: FocusHandle,
-) -> impl IntoElement {
-    canvas(
-        |bounds, _, _| bounds,
-        move |_, bounds, window, cx| {
-            window.handle_input(&focus, ElementInputHandler::new(bounds, view.clone()), cx);
-            if focus.is_focused(window) {
-                window.invalidate_character_coordinates();
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
+pub(in crate::shell) use metroterm_ui::create_ime_anchor as anchor;
 
 fn utf16_to_byte(text: &str, offset: usize) -> usize {
     let mut units = 0;
@@ -57,6 +40,7 @@ macro_rules! ime_text_match {
             ActiveTextInput::PaletteSearch => Some($($ref)* $this.palette_query),
             ActiveTextInput::NewSessionName => Some($($ref)* $this.draft_session_name),
             ActiveTextInput::NewSessionHost => Some($($ref)* $this.draft_session_host),
+            ActiveTextInput::NewSessionTerm => Some($($ref)* $this.draft_session_term),
             ActiveTextInput::NewSessionUser => Some($($ref)* $this.draft_session_user),
             ActiveTextInput::NewSessionIdentityFile => Some($($ref)* $this.draft_identity_file),
             ActiveTextInput::NewSessionDefaultShell => Some($($ref)* $this.draft_default_shell),

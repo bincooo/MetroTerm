@@ -30,6 +30,19 @@ mod telnet_gui_test;
 #[cfg(target_os = "linux")]
 mod workspace_gui_test;
 
+
+/// Flattens `WindowHandle::update` / `App::update_window`'s nested result so a phase step
+/// only reports "finished / keep polling / error".
+#[cfg(target_os = "linux")]
+pub(crate) fn flatten_update<R, E: std::fmt::Display>(
+    result: Result<Result<R, String>, E>,
+) -> Result<R, String> {
+    match result {
+        Ok(result) => result,
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Flattens `WindowHandle::update`'s nested result so a phase step only reports
 /// "finished / keep polling / error". A closed window becomes an error, matching the inline
 /// scaffolding these tests used to repeat.
@@ -47,8 +60,8 @@ pub(crate) fn update_workbench(
 
 /// Optional hook that appends context to a failed or timed-out phase outcome.
 #[cfg(target_os = "linux")]
-pub(crate) type GuiDiagnose<T> =
-    Box<dyn FnMut(&mut T, &mut AsyncApp, WindowHandle<Workbench>, &str) -> String>;
+pub(crate) type GuiDiagnose<T, V> =
+    Box<dyn FnMut(&mut T, &mut AsyncApp, WindowHandle<V>, &str) -> String>;
 
 /// Optional hook naming the phase a test stalled in, prefixed to the failure.
 #[cfg(target_os = "linux")]
@@ -66,21 +79,21 @@ pub(crate) type GuiPhaseOf<T> = Box<dyn Fn(&T) -> u32>;
 /// runtimes first.
 #[cfg(target_os = "linux")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run_gui_phases<T, S>(
+pub(crate) fn run_gui_phases<T, S, V: 'static + Render>(
     iterations: usize,
     interval: Duration,
     setup: impl FnOnce(&mut App) + 'static,
     window_options: WindowOptions,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<Workbench> + 'static,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
     mut state: T,
     timeout: String,
     phase_of: Option<GuiPhaseOf<T>>,
     mut tick: S,
-    mut diagnose: Option<GuiDiagnose<T>>,
+    mut diagnose: Option<GuiDiagnose<T, V>>,
 ) -> Result<(), String>
 where
     T: 'static,
-    S: FnMut(&mut T, &mut AsyncApp, WindowHandle<Workbench>) -> Result<bool, String> + 'static,
+    S: FnMut(&mut T, &mut AsyncApp, WindowHandle<V>) -> Result<bool, String> + 'static,
 {
     let result = Arc::new(Mutex::new(None::<Result<(), String>>));
     let output = result.clone();

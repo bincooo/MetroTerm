@@ -68,6 +68,82 @@ impl Workbench {
     /// the radius is kept small enough that the tail fades to fully transparent
     /// inside the transparent margin instead of being clipped at the window
     /// edge. The margin itself stays the edge-resize hit area on Linux.
+    /// The centered Exit confirmation dialog layer, or `None` while hidden.
+    pub(in crate::shell) fn exit_dialog_overlay(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        (matches!(self.window_dialog, Some(WindowDialog::Exit)) && !self.native_confirmation_open)
+            .then(|| {
+                self.render_window_dialog(WindowDialog::Exit, cx)
+                    .into_any_element()
+            })
+    }
+
+    /// macOS-style crisp 1px outer window perimeter border (adapts to the
+    /// theme), drawn only while custom decorations are active and the window
+    /// is neither maximized nor fullscreen.
+    pub(in crate::shell) fn window_border_overlay(
+        &self,
+        window: &gpui::Window,
+    ) -> Option<gpui::Div> {
+        (!self.native_decorations_active && !window.is_maximized() && !window.is_fullscreen()).then(
+            || {
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .border_1()
+                    .border_color(to_hsla(self.theme.ui.window_border))
+            },
+        )
+    }
+
+    /// Unpadded window root: the inset panel sits inside the padding while
+    /// sibling layers (e.g. resize handles) measure from the real window edge
+    /// so their corners cover the transparent shadow margin too.
+    pub(in crate::shell) fn window_root_with_inset(
+        content: impl gpui::IntoElement,
+        left: f32,
+        right: f32,
+        top: f32,
+        bottom: f32,
+        ui: &UiTokens,
+    ) -> gpui::Div {
+        div().relative().size_full().child(Self::window_inset_panel(
+            content, left, right, top, bottom, ui,
+        ))
+    }
+
+    /// Inset panel inside the window padding: transparent root carrying the
+    /// window-shadow margins with the shadowed content panel inside.
+    pub(in crate::shell) fn window_inset_panel(
+        content: impl gpui::IntoElement,
+        left: f32,
+        right: f32,
+        top: f32,
+        bottom: f32,
+        ui: &UiTokens,
+    ) -> gpui::Div {
+        div()
+            .size_full()
+            .bg(gpui::transparent_black())
+            .pl(px(left))
+            .pr(px(right))
+            .pt(px(top))
+            .pb(px(bottom))
+            .child(
+                div()
+                    .size_full()
+                    .when(left + right + top + bottom > 0.0, |el| {
+                        el.shadow(Self::window_shadows(ui))
+                    })
+                    .child(content),
+            )
+    }
+
     pub(in crate::shell) fn window_shadows(ui: &UiTokens) -> Vec<BoxShadow> {
         vec![BoxShadow {
             color: to_hsla(ui.menu_shadow.with_alpha(118)),
@@ -202,6 +278,7 @@ pub(in crate::shell) fn dialog_select_popup_row_count(
     match kind {
         DialogSelectPopup::Folder => folder_count,
         DialogSelectPopup::Shell => shell_count + 1,
+        DialogSelectPopup::Term => TERM_CHOICES.len() + 1,
         DialogSelectPopup::LogLevel => LogLevel::ALL.len(),
         DialogSelectPopup::AgentSound => crate::shell::agent::AgentSound::SELECTABLE.len(),
         DialogSelectPopup::TerminalColors => 2,
@@ -523,6 +600,45 @@ impl WorkbenchNativePopupWindow {
                     .into_any_element()
             });
         }
+        if self.kind == FloatingPopover::FilerBlankContext {
+            let parent_window = self.parent_window;
+            let generation = self.generation;
+            return workbench.update(cx, |wb, wcx| {
+                let ui = &wb.theme.ui;
+                let rows = wb.filer_more_menu_rows();
+                native_menu_panel("native-filer-blank", ui, window)
+                    .children(rows.into_iter().map(|row_def| {
+                        let FilerMenuRow {
+                            action,
+                            id,
+                            icon,
+                            label,
+                            hint,
+                            enabled,
+                            separator_before,
+                        } = row_def;
+                        let row = Workbench::filer_menu_item(id, icon, label, hint, enabled, ui)
+                            .when(enabled, |el| {
+                                el.on_click(wcx.listener(move |_, _, _, cx| {
+                                    cx.defer(defer_popover_action(
+                                        parent_window,
+                                        generation,
+                                        FloatingPopover::FilerBlankContext,
+                                        move |wb, window, cx| {
+                                            wb.handle_filer_more_action(action, window, cx);
+                                        },
+                                    ));
+                                }))
+                            });
+                        div()
+                            .flex()
+                            .flex_col()
+                            .when(separator_before, |el| el.child(create_menu_separator(ui)))
+                            .child(row)
+                    }))
+                    .into_any_element()
+            });
+        }
         if self.kind == FloatingPopover::FilerMore {
             let parent_window = self.parent_window;
             let generation = self.generation;
@@ -676,6 +792,47 @@ impl WorkbenchNativePopupWindow {
                     .into_any_element()
             });
         }
+        if self.kind == FloatingPopover::SessionListContext {
+            let parent_window = self.parent_window;
+            let generation = self.generation;
+            return workbench.update(cx, |wb, wcx| {
+                let ui = &wb.theme.ui;
+                let rows = session_list_context_rows();
+                native_menu_panel("native-session-list", ui, window)
+                    .children(rows.into_iter().map(
+                        |(action, icon, label, hint, separator_before)| {
+                            let row = tab_menu_row(
+                                ("native-session-item", action),
+                                icon,
+                                label,
+                                hint,
+                                true,
+                                ui,
+                            )
+                            .on_click(wcx.listener(
+                                move |_, _, _, cx| {
+                                    cx.defer(defer_popover_action(
+                                        parent_window,
+                                        generation,
+                                        FloatingPopover::SessionListContext,
+                                        move |wb, window, cx| {
+                                            wb.handle_terminal_tab_context_action(
+                                                action, window, cx,
+                                            );
+                                        },
+                                    ));
+                                },
+                            ));
+                            div()
+                                .flex()
+                                .flex_col()
+                                .when(separator_before, |el| el.child(create_menu_separator(ui)))
+                                .child(row)
+                        },
+                    ))
+                    .into_any_element()
+            });
+        }
         if self.kind == FloatingPopover::TerminalTabContext {
             let parent_window = self.parent_window;
             let generation = self.generation;
@@ -700,60 +857,28 @@ impl WorkbenchNativePopupWindow {
                     .children(
                         rows.into_iter()
                             .map(|(action, icon, label, hint, enabled)| {
-                                let color = if enabled { ui.ink } else { ui.stepper_disabled };
-                                let muted = if enabled {
-                                    ui.muted
-                                } else {
-                                    ui.stepper_disabled
-                                };
-                                let row =
-                                    create_menu_row(
-                                        ("native-tab-item", action),
-                                        gpui::transparent_black(),
-                                    )
-                                    .pr(px(10.0))
-                                    .gap(px(8.0))
-                                    .when(enabled, |el| {
-                                        el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
-                                    })
-                                    .child(div().w(px(14.0)).flex_shrink_0().when_some(
-                                        icon,
-                                        |el, icon| {
-                                            el.child(create_icon(icon, 14.0, to_hsla(muted)))
-                                        },
-                                    ))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_ellipsis()
-                                            .text_size(metroterm_ui::ui_text_size(12.0))
-                                            .text_color(to_hsla(color))
-                                            .child(tr(label)),
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_size(metroterm_ui::ui_text_size(11.0))
-                                            .text_color(to_hsla(muted))
-                                            .child(hint),
-                                    )
-                                    .when(enabled, |el| {
-                                        el.on_click(wcx.listener(move |_, _, _, cx| {
-                                            cx.defer(defer_popover_action(
-                                                parent_window,
-                                                generation,
-                                                FloatingPopover::TerminalTabContext,
-                                                move |wb, window, cx| {
-                                                    wb.handle_terminal_tab_context_action(
-                                                        action, window, cx,
-                                                    );
-                                                },
-                                            ));
-                                        }))
-                                    });
+                                let row = tab_menu_row(
+                                    ("native-tab-item", action),
+                                    icon,
+                                    label,
+                                    hint,
+                                    enabled,
+                                    ui,
+                                )
+                                .when(enabled, |el| {
+                                    el.on_click(wcx.listener(move |_, _, _, cx| {
+                                        cx.defer(defer_popover_action(
+                                            parent_window,
+                                            generation,
+                                            FloatingPopover::TerminalTabContext,
+                                            move |wb, window, cx| {
+                                                wb.handle_terminal_tab_context_action(
+                                                    action, window, cx,
+                                                );
+                                            },
+                                        ));
+                                    }))
+                                });
                                 div()
                                     .flex()
                                     .flex_col()
@@ -814,41 +939,23 @@ impl WorkbenchNativePopupWindow {
                             .child(tr("Split")),
                     )
                     .child(create_menu_separator(ui))
-                    .children(DockPanelView::SWITCHER_VIEWS.into_iter().enumerate().map(
-                        |(i, view)| {
+                    .children(wb.panel_registry.switcher().into_iter().enumerate().map(
+                        |(i, plugin)| {
+                            let view = plugin.view();
                             let checked = tabs.contains(&view);
-                            create_menu_row(("native-pane-view", i), gpui::transparent_black())
-                                .gap(px(8.0))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(to_hsla(ui.menu_hover)))
-                                .on_click(wcx.listener(move |wb, _, _, cx| {
+                            pane_switch_row(
+                                ("native-pane-view", i),
+                                checked,
+                                wb.panel_registry.label(view).into(),
+                                ui,
+                            )
+                            .on_click(wcx.listener(
+                                move |wb, _, _, cx| {
                                     wb.close_popovers();
                                     wb.select_dock_view(zone, pane_idx, view);
                                     cx.notify();
-                                }))
-                                .child(
-                                    div()
-                                        .w(px(14.0))
-                                        .h(px(14.0))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .when(checked, |slot| {
-                                            slot.child(
-                                                div()
-                                                    .w(px(6.0))
-                                                    .h(px(6.0))
-                                                    .bg(to_hsla(ui.menu_check)),
-                                            )
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(metroterm_ui::ui_text_size(11.5))
-                                        .text_color(to_hsla(ui.ink))
-                                        .child(tr_legacy(view.label_zh())),
-                                )
+                                },
+                            ))
                         },
                     ))
                     .into_any_element()
@@ -928,34 +1035,13 @@ impl WorkbenchNativePopupWindow {
                              enabled,
                              separator_before,
                          }| {
-                            let row = create_menu_row(
+                            let row = filer_context_row(
                                 ("native-filer-context-item", action),
-                                gpui::transparent_black(),
-                            )
-                            .gap(px(8.0))
-                            .when(enabled, |el| {
-                                el.cursor_pointer()
-                                    .hover(|style| style.bg(to_hsla(ui.menu_hover)))
-                            })
-                            .when(!enabled, |el| el.opacity(0.45))
-                            .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .text_size(metroterm_ui::ui_text_size(11.5))
-                                    .text_color(to_hsla(ui.ink))
-                                    .child(tr(label)),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(metroterm_ui::ui_text_size(11.0))
-                                    .text_color(to_hsla(ui.muted))
-                                    .child(hint),
+                                icon,
+                                tr(label),
+                                hint,
+                                enabled,
+                                ui,
                             )
                             .when(enabled, |el| {
                                 el.on_click(wcx.listener(move |_, _, _, cx| {
@@ -1102,6 +1188,7 @@ impl Render for DialogSelectPopupWindow {
                 dialog.read(cx).session_popup == Some(SessionPopup::Folder)
             }
             DialogSelectPopup::Shell => dialog.read(cx).session_popup == Some(SessionPopup::Shell),
+            DialogSelectPopup::Term => dialog.read(cx).session_popup == Some(SessionPopup::Term),
             DialogSelectPopup::LogLevel => dialog.read(cx).workbench.read(cx).log_level_open,
             DialogSelectPopup::AgentSound => dialog.read(cx).agent_sound_select_open,
             DialogSelectPopup::TunnelSession => dialog.read(cx).tunnel_session_select_open,
@@ -1151,6 +1238,36 @@ impl Render for DialogSelectPopupWindow {
                                     let value = value.clone();
                                     dlg.workbench.update(dcx, |wb, wcx| {
                                         wb.draft_session_host = value;
+                                        wb.active_input = ActiveTextInput::None;
+                                        wcx.notify();
+                                    });
+                                    dcx.notify();
+                                    dcx.stop_propagation();
+                                }))
+                                .child(create_select_value(label))
+                                .into_any_element()
+                        })
+                        .collect()
+                }
+                DialogSelectPopup::Term => {
+                    let selected = wb.draft_session_term.clone();
+                    let mut choices =
+                        vec![(String::new(), tr("Default (xterm-256color)").to_owned())];
+                    choices.extend(
+                        TERM_CHOICES
+                            .iter()
+                            .map(|term| ((*term).to_owned(), (*term).to_owned())),
+                    );
+                    choices
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (value, label))| {
+                            create_select_option(("native-term-option", i), &ui, selected == value)
+                                .on_click(dcx.listener(move |dlg, _, _, dcx| {
+                                    dlg.session_popup = None;
+                                    let value = value.clone();
+                                    dlg.workbench.update(dcx, |wb, wcx| {
+                                        wb.draft_session_term = value;
                                         wb.active_input = ActiveTextInput::None;
                                         wcx.notify();
                                     });

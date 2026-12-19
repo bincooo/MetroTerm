@@ -176,8 +176,6 @@ impl Default for MetroMetrics {
     }
 }
 
-pub type RgbColor = ColorRgba;
-pub type MetroUiTokens = UiTokens;
 
 /// Complete semantic & component UI tokens from `MetroTerm/src/styles/colors.css`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

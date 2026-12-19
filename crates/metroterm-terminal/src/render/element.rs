@@ -3,7 +3,7 @@
 //! Ported from tty7's `terminal/element.rs` (`TerminalElement`, the `Element`
 //! impl, `paint_backgrounds`, `paint_cell_runs`, `paint_glyphs`,
 //! `paint_special_underlines`, `paint_cursor`, `paint_marked`, powerline
-//! shapes and `CellGeom`). Images are painted by [`paint_images`] at the
+//! shapes and `CellGeom`). Images are painted by `paint_images` at the
 //! below-background, below-text and above-text layers. The paint phase also
 //! installs the IME handler and the mouse listeners, which gpui only accepts
 //! while drawing. The frame's fonts, colours, grid, images and cursor come
@@ -25,7 +25,8 @@ use metroterm_vt::{ScrollCommand, TerminalGridSize};
 use super::cell::{CursorStyle, GridSnapshot, RenderCell, UnderlineKind, build_grid};
 use super::colors::{PaintColors, dim_fg};
 use super::glyph::{
-    GlyphStyle, RowSeg, fit_scale, icon_fit, is_icon, lends_to_icon, seg_budget, segment_row,
+    GlyphStyle, RowSeg, fit_height_scale, fit_scale, icon_fit, is_icon, lends_to_icon,
+    seg_budget, segment_row,
 };
 use super::images::paint_images;
 use super::{GhostGlyphs, RenderFrame};
@@ -259,7 +260,10 @@ impl Element for TerminalElement {
         };
         // Image placement depends on the laid-out cell geometry, which only the
         // element knows; `render_frame` leaves this list empty.
-        frame.images = self.view.read(cx).image_placements(&geom);
+        frame.images = self
+            .view
+            .read(cx)
+            .image_placements(&geom, window.scale_factor());
 
         // Auto-fit the PTY/grid to the laid-out viewport. This mirrors the
         // legacy canvas: the resize is deferred to the next frame so the
@@ -880,6 +884,26 @@ fn ink_bounds(
 ) -> Option<Bounds<Pixels>> {
     let font_id = shaped.runs.first()?.font_id;
     let c = text.chars().next()?;
+    cached_ink_bounds(cx, font_id, font_size, c)
+}
+
+/// Whether a glyph should track the primary face's letter scale instead of
+/// its own face's em box: plain symbols (`❯`, `‹`, digits, …) that a symbol
+/// face draws full-em tall next to Latin text that is only cap-height. The
+/// first char of a segment decides; combining-mark clusters start with their
+/// base char, and alphabetic chars (Latin, CJK ideographs, kana) plus
+/// CJK/fullwidth punctuation are exempt.
+fn symbol_like(c: char) -> bool {
+    !c.is_alphabetic() && !matches!(c, '\u{3000}'..='\u{303F}' | '\u{FF00}'..='\u{FFEF}')
+}
+
+/// Ink bounds of one glyph in one face, memoised per `(font_id, char)`.
+fn cached_ink_bounds(
+    cx: &App,
+    font_id: gpui::FontId,
+    font_size: Pixels,
+    c: char,
+) -> Option<Bounds<Pixels>> {
     INK_BOUNDS.with(|cache| {
         let hit = {
             let mut cache = cache.borrow_mut();
@@ -1167,22 +1191,47 @@ fn paint_glyphs(
             if let (Some(ink), Some(bounds)) = (ink, bounds) {
                 // Fit fallback icons to the primary's metrics; primary icons
                 // keep their native size and may spill into a compatible blank.
-                let icon = INK_BOUNDS_ARE_INK
-                    && is_icon
-                    && shaped.runs.first().is_some_and(|run| {
-                        run.font_id
-                            != *primary_ids[face_ix].get_or_insert_with(|| {
-                                window.text_system().resolve_font(&faces[face_ix])
-                            })
+                let from_fallback = shaped.runs.first().is_some_and(|run| {
+                    run.font_id
+                        != *primary_ids[face_ix].get_or_insert_with(|| {
+                            window.text_system().resolve_font(&faces[face_ix])
+                        })
+                });
+                let icon = INK_BOUNDS_ARE_INK && is_icon && from_fallback;
+                let symbol = INK_BOUNDS_ARE_INK
+                    && text.chars().next().is_some_and(symbol_like);
+                let line_cap = font_size.min(geom.line_height);
+                // Icons and plain symbols track the primary face's letter
+                // scale (the ink height of `M`): a Font Awesome folder is
+                // em-sized and a symbol face draws `❯` to its full em box,
+                // both dwarfing cap-height text. Letters and CJK keep the
+                // em-height cap, and only shrinks happen.
+                let cap = if icon || symbol {
+                    let primary_id = *primary_ids[face_ix].get_or_insert_with(|| {
+                        window.text_system().resolve_font(&faces[face_ix])
                     });
+                    cached_ink_bounds(cx, primary_id, font_size, 'M')
+                        .map(|m| m.size.height)
+                        .unwrap_or(font_size * 0.7)
+                        .min(line_cap)
+                } else {
+                    line_cap
+                };
                 let (scale, room) = if icon {
-                    let height = font_size.min(geom.line_height);
+                    // Fit fallback icons to the primary's letter scale; a
+                    // lending blank may widen the room but must not balloon
+                    // the glyph into a blob.
                     let (scale, spans) =
-                        icon_fit(bounds, geom.cell_width, cells, room_after, height);
+                        icon_fit(bounds, geom.cell_width, cells, room_after, cap);
                     let room = size(geom.cell_width * spans as f32, geom.line_height);
                     (scale, Some((room, spans == cells)))
                 } else {
-                    (fit_scale(ink, budget), None)
+                    let height_cap = if INK_BOUNDS_ARE_INK && (from_fallback || symbol) {
+                        fit_height_scale(bounds.size.height, cap)
+                    } else {
+                        1.
+                    };
+                    (fit_scale(ink, budget).min(height_cap), None)
                 };
                 if scale != 1. {
                     shaped = window.text_system().shape_line(
@@ -1392,6 +1441,17 @@ fn paint_marked(
 mod tests {
     use super::*;
     use gpui::px;
+
+    #[test]
+    fn symbol_like_separates_symbols_from_letters_and_cjk() {
+        assert!(symbol_like('\u{276F}')); // ❯
+        assert!(symbol_like('\u{203A}')); // ›
+        assert!(symbol_like('1'));
+        assert!(!symbol_like('e'));
+        assert!(!symbol_like('\u{4E2D}')); // 中
+        assert!(!symbol_like('\u{3001}')); // 、 CJK punctuation
+        assert!(!symbol_like('\u{FF01}')); // ！ fullwidth
+    }
 
     fn geom() -> CellGeom {
         CellGeom {

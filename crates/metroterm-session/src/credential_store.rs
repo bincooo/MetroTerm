@@ -4,14 +4,14 @@
 use zeroize::Zeroizing;
 
 #[derive(Clone)]
-pub(crate) struct PasswordSlot {
+pub struct PasswordSlot {
     account: String,
     service: &'static str,
 }
 
 impl PasswordSlot {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
-    pub(crate) fn new(host: &str, port: u16, username: &str, fingerprint: &str) -> Self {
+    pub fn new(host: &str, port: u16, username: &str, fingerprint: &str) -> Self {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         hash.update(b"MetroTerm SSH password slot v1\0");
@@ -32,7 +32,7 @@ impl PasswordSlot {
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    pub(crate) fn new(_: &str, _: u16, _: &str, _: &str) -> Self {
+    pub fn new(_: &str, _: u16, _: &str, _: &str) -> Self {
         Self {
             account: String::new(),
             service: "org.metroterm.gpui.ssh.password.v1",
@@ -155,11 +155,11 @@ pub(crate) enum Action {
     Save(Zeroizing<String>),
     Delete,
 }
-pub(crate) enum Outcome {
+pub enum Outcome {
     Read(Option<Zeroizing<String>>),
     Done,
 }
-pub(crate) static KEYRING_CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub static KEYRING_CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(crate) async fn call(
     slot: PasswordSlot,

@@ -78,27 +78,40 @@ impl TcpTransport {
         proxy: ProxySpec,
         auth: Option<proxy::PromptContext>,
     ) -> Self {
-        Self::start_mode(host, port, generation, events, None, proxy, auth)
+        Self::start_mode(host, port, generation, events, None, String::new(), proxy, auth)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn start_telnet(
         host: String,
         port: u16,
         generation: u64,
         events: Sender<WorkerByteEvent>,
         size: TerminalGridSize,
+        term: String,
         proxy: ProxySpec,
         auth: Option<proxy::PromptContext>,
     ) -> Self {
-        Self::start_mode(host, port, generation, events, Some(size), proxy, auth)
+        Self::start_mode(
+            host,
+            port,
+            generation,
+            events,
+            Some(size),
+            term,
+            proxy,
+            auth,
+        )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start_mode(
         host: String,
         port: u16,
         generation: u64,
         events: Sender<WorkerByteEvent>,
         size: Option<TerminalGridSize>,
+        term: String,
         proxy: ProxySpec,
         auth: Option<proxy::PromptContext>,
     ) -> Self {
@@ -109,7 +122,7 @@ impl TcpTransport {
         let echo = server_echo.clone();
         thread::spawn(move || {
             run(
-                host, port, generation, events, rx, stop, size, echo, proxy, auth,
+                host, port, generation, events, rx, stop, size, term, echo, proxy, auth,
             )
         });
         Self {
@@ -164,11 +177,12 @@ fn run(
     writes: Receiver<Command>,
     stop: Arc<AtomicBool>,
     size: Option<TerminalGridSize>,
+    term: String,
     server_echo: Arc<AtomicBool>,
     proxy: ProxySpec,
     auth: Option<proxy::PromptContext>,
 ) {
-    let mut telnet = size.map(Telnet::new);
+    let mut telnet = size.map(|size| Telnet::new(size, term));
     let mut pending_cr_since = None::<std::time::Instant>;
     let mut replies = std::collections::VecDeque::<Vec<u8>>::new();
     let result = (|| {
@@ -415,6 +429,7 @@ mod tests {
             7,
             events,
             TerminalGridSize::default(),
+            "xterm-256color".into(),
             ProxySpec::None,
             None,
         );

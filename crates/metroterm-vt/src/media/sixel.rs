@@ -15,7 +15,7 @@ pub fn decode_sixel(wire: &[u8]) -> Result<SixelImage, MediaError> {
     decode_sixel_with(&mut icy_sixel::SixelDecoder::new(), wire)
 }
 
-pub(crate) fn decode_sixel_with(
+pub fn decode_sixel_with(
     decoder: &mut icy_sixel::SixelDecoder,
     wire: &[u8],
 ) -> Result<SixelImage, MediaError> {

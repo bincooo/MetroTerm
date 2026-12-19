@@ -20,41 +20,122 @@ fn contains(session: &TerminalSessionHandle, marker: &str) -> bool {
         .iter()
         .any(|row| row.text.contains(marker))
 }
-#[test]
-#[ignore = "requires disposable sshd and agent fixture"]
-fn desktop_ssh_session_connects_only_after_host_approval_and_reconnects() {
-    if std::env::var_os("METROTERM_TEST_SESSION_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "desktop_ssh_session_connects_only_after_host_approval_and_reconnects",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_TEST_SESSION_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
-        return;
+
+/// Re-executes this test binary as a child limited to `test_name`, with a
+/// throwaway `HOME` and `env_key` set so fixture side effects never touch the
+/// developer environment. Returns `true` when this process is the parent and
+/// the caller should return after the child succeeds. `clear_auth_sock` also
+/// strips `SSH_AUTH_SOCK` for key/passphrase fixtures.
+fn rerun_in_child(env_key: &str, test_name: &str, clear_auth_sock: bool) -> bool {
+    if std::env::var_os(env_key).is_some() {
+        return false;
     }
+    let home = tempfile::tempdir().unwrap();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", test_name, "--ignored", "--nocapture"])
+        .env(env_key, "1")
+        .env("HOME", home.path());
+    if clear_auth_sock {
+        command.env_remove("SSH_AUTH_SOCK");
+    }
+    let status = command.status().unwrap();
+    assert!(status.success());
+    true
+}
+
+/// SSH profile aimed at `host`:`port` with the fixture username.
+fn ssh_profile(host: &str, port: u16) -> ConnectionProfile {
     let mut profile = ConnectionProfile::local_default();
     profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
+    profile.host = host.into();
+    profile.port = port;
     profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "ssh-desktop-test",
+    profile
+}
+
+/// SSH profile aimed at the disposable sshd fixture (127.0.0.1 + env port).
+fn ssh_test_profile() -> ConnectionProfile {
+    ssh_profile(
+        "127.0.0.1",
+        std::env::var("METROTERM_TEST_SSH_PORT")
+            .unwrap()
+            .parse()
+            .unwrap(),
+    )
+}
+
+/// Spawns a detached test session with the standard grid and dark scheme.
+fn open_test_session(id: &str, profile: ConnectionProfile) -> TerminalSessionHandle {
+    TerminalSessionHandle::spawn(
+        id,
         profile,
         TerminalGridSize::default(),
         TerminalScheme::dark(),
         true,
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// One-shot HTTP CONNECT proxy fixture piped to `ssh_port`. When
+/// `expect_basic_auth` is set the CONNECT request must carry the canned
+/// `Proxy-Authorization: Basic user:pass` header.
+fn http_connect_proxy(
+    ssh_port: u16,
+    expect_basic_auth: bool,
+) -> (u16, std::thread::JoinHandle<()>) {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut b = [0];
+            client.read_exact(&mut b).unwrap();
+            request.push(b[0]);
+        }
+        assert!(
+            request
+                .starts_with(format!("CONNECT target.invalid:{ssh_port} HTTP/1.1\r\n").as_bytes())
+        );
+        if expect_basic_auth {
+            assert!(
+                request
+                    .windows(b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n".len())
+                    .any(|v| v == b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n")
+            );
+        }
+        let upstream = TcpStream::connect(("127.0.0.1", ssh_port)).unwrap();
+        client
+            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            .unwrap();
+        client.set_read_timeout(None).unwrap();
+        let mut client_in = client.try_clone().unwrap();
+        let mut upstream_out = upstream.try_clone().unwrap();
+        let forward = std::thread::spawn(move || {
+            let _ = std::io::copy(&mut client_in, &mut upstream_out);
+            let _ = upstream_out.shutdown(Shutdown::Write);
+        });
+        let mut upstream_in = upstream;
+        let _ = std::io::copy(&mut upstream_in, &mut client);
+        let _ = client.shutdown(Shutdown::Both);
+        forward.join().unwrap();
+    });
+    (proxy_port, server)
+}
+#[test]
+#[ignore = "requires disposable sshd and agent fixture"]
+fn desktop_ssh_session_connects_only_after_host_approval_and_reconnects() {
+    if rerun_in_child("METROTERM_TEST_SESSION_CHILD", "desktop_ssh_session_connects_only_after_host_approval_and_reconnects", false) {
+        return;
+    }
+    let profile = ssh_test_profile();
+    let session = open_test_session("ssh-desktop-test", profile);
     let old = session.ssh_host_key_prompts().recv_blocking().unwrap();
     session.reconnect();
     assert!(!session.ssh_prompt_is_current(&old));
@@ -65,7 +146,7 @@ fn desktop_ssh_session_connects_only_after_host_approval_and_reconnects() {
     wait(|| session.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(
         !std::path::Path::new(&std::env::var("HOME").unwrap())
-            .join(".metrotermGpu/ssh/known_hosts")
+            .join(".metroterm/ssh/known_hosts")
             .exists()
     );
     session.reconnect();
@@ -171,39 +252,11 @@ PY
 fn desktop_private_key_with_passphrase_retries() {
     use metroterm_session::SessionAuthPromptKind;
     use zeroize::Zeroizing;
-    if std::env::var_os("METROTERM_PRIVATE_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "desktop_private_key_with_passphrase_retries",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_PRIVATE_CHILD", "1")
-            .env("HOME", home.path())
-            .env_remove("SSH_AUTH_SOCK")
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_PRIVATE_CHILD", "desktop_private_key_with_passphrase_retries", true) {
         return;
     }
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "private",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let profile = ssh_test_profile();
+    let session = open_test_session("private", profile);
     let mut host = None;
     wait(|| {
         host = session.ssh_host_key_prompts().try_recv().ok();
@@ -257,20 +310,7 @@ fn desktop_private_key_with_passphrase_retries() {
 #[test]
 #[ignore = "requires disposable sshd and agent fixture"]
 fn desktop_tabs_share_connection_but_close_and_resize_independently() {
-    if std::env::var_os("METROTERM_SHARED_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "desktop_tabs_share_connection_but_close_and_resize_independently",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_SHARED_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_SHARED_CHILD", "desktop_tabs_share_connection_but_close_and_resize_independently", false) {
         return;
     }
     fn connection_marker(session: &TerminalSessionHandle, label: &str) -> String {
@@ -293,26 +333,9 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
         wait(|| session.is_alive() || session.runtime_state() == SessionRuntimeState::Disconnected);
         assert!(session.is_alive(), "SSH session failed");
     }
-    let mut profile = ConnectionProfile::local_default();
+    let mut profile = ssh_test_profile();
     profile.id = "shared-profile".into();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let open = |id: &str, profile: ConnectionProfile| {
-        TerminalSessionHandle::spawn(
-            id,
-            profile,
-            TerminalGridSize::default(),
-            TerminalScheme::dark(),
-            true,
-        )
-        .unwrap()
-    };
-    let first = open("shared-one", profile.clone());
+    let first = open_test_session("shared-one", profile.clone());
     let mut prompt = None;
     wait(|| {
         prompt = first.ssh_host_key_prompts().try_recv().ok();
@@ -322,7 +345,7 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
     online(&first);
     let first_connection = connection_marker(&first, "FIRST_CONNECTION");
 
-    let second = open("shared-two", profile.clone());
+    let second = open_test_session("shared-two", profile.clone());
     online(&second);
     assert!(second.ssh_host_key_prompts().try_recv().is_err());
     assert!(second.ssh_password_prompts().try_recv().is_err());
@@ -405,7 +428,7 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
     wait(|| contains(&second, "STILL_ONLINE"));
     assert!(second.is_alive());
 
-    let third = open("shared-three", profile.clone());
+    let third = open_test_session("shared-three", profile.clone());
     online(&third);
     assert_eq!(
         first_connection,
@@ -425,7 +448,7 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
     // A changed authentication policy must never reuse an old connection.
     let mut changed_auth = profile.clone();
     changed_auth.ssh_auth = metroterm_session::SshAuthPreference::Agent;
-    let auth_separate = open("different-auth", changed_auth);
+    let auth_separate = open_test_session("different-auth", changed_auth);
     online(&auth_separate);
     assert_ne!(
         first_connection,
@@ -434,7 +457,7 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
 
     let mut different = profile.clone();
     different.id = "different-profile".into();
-    let separate = open("different", different);
+    let separate = open_test_session("different", different);
     online(&separate);
     assert_ne!(
         first_connection,
@@ -448,7 +471,7 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
         second.runtime_state() == SessionRuntimeState::Disconnected
             && third.runtime_state() == SessionRuntimeState::Disconnected
     });
-    let fresh = open("fresh-after-close", profile);
+    let fresh = open_test_session("fresh-after-close", profile);
     online(&fresh);
     assert_ne!(
         first_connection,
@@ -463,83 +486,22 @@ fn desktop_tabs_share_connection_but_close_and_resize_independently() {
 #[ignore = "requires disposable sshd and agent fixture"]
 fn ssh_connects_and_reuses_connection_through_http_proxy() {
     use metroterm_session::{ProxySpec, SshAuthPreference};
-    use std::io::{Read, Write};
-    use std::net::{Shutdown, TcpListener, TcpStream};
-    if std::env::var_os("METROTERM_PROXY_SSH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ssh_connects_and_reuses_connection_through_http_proxy",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_PROXY_SSH_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_PROXY_SSH_CHILD", "ssh_connects_and_reuses_connection_through_http_proxy", false) {
         return;
     }
     let ssh_port: u16 = std::env::var("METROTERM_TEST_SSH_PORT")
         .unwrap()
         .parse()
         .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let proxy_port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (mut client, _) = listener.accept().unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            let mut b = [0];
-            client.read_exact(&mut b).unwrap();
-            request.push(b[0]);
-        }
-        assert!(
-            request
-                .starts_with(format!("CONNECT target.invalid:{ssh_port} HTTP/1.1\r\n").as_bytes())
-        );
-        let upstream = TcpStream::connect(("127.0.0.1", ssh_port)).unwrap();
-        client
-            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            .unwrap();
-        client.set_read_timeout(None).unwrap();
-        let mut client_in = client.try_clone().unwrap();
-        let mut upstream_out = upstream.try_clone().unwrap();
-        let forward = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut client_in, &mut upstream_out);
-            let _ = upstream_out.shutdown(Shutdown::Write);
-        });
-        let mut upstream_in = upstream;
-        let _ = std::io::copy(&mut upstream_in, &mut client);
-        let _ = client.shutdown(Shutdown::Both);
-        forward.join().unwrap();
-    });
-    let mut profile = ConnectionProfile::local_default();
+    let (proxy_port, server) = http_connect_proxy(ssh_port, false);
+    let mut profile = ssh_profile("target.invalid", ssh_port);
     profile.id = "ssh-proxy-fixture".into();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "target.invalid".into();
-    profile.port = ssh_port;
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
     profile.ssh_auth = SshAuthPreference::Agent;
     profile.proxy = ProxySpec::HttpConnect {
         host: "127.0.0.1".into(),
         port: proxy_port,
     };
-    let open = |id, profile| {
-        TerminalSessionHandle::spawn(
-            id,
-            profile,
-            TerminalGridSize::default(),
-            TerminalScheme::dark(),
-            true,
-        )
-        .unwrap()
-    };
-    let first = open("proxy-first", profile.clone());
+    let first = open_test_session("proxy-first", profile.clone());
     let mut prompt = None;
     wait(|| {
         prompt = first.ssh_host_key_prompts().try_recv().ok();
@@ -550,7 +512,7 @@ fn ssh_connects_and_reuses_connection_through_http_proxy() {
     assert!(first.answer_ssh_prompt(prompt, true));
     wait(|| first.is_alive() || first.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(first.is_alive());
-    let second = open("proxy-second", profile);
+    let second = open_test_session("proxy-second", profile);
     wait(|| second.is_alive() || second.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(second.is_alive());
     assert!(second.ssh_host_key_prompts().try_recv().is_err());
@@ -566,89 +528,23 @@ fn ssh_connects_and_reuses_connection_through_http_proxy() {
 #[ignore = "requires disposable sshd and agent fixture"]
 fn ssh_connects_and_reuses_authenticated_proxy() {
     use metroterm_session::{ProxySpec, SshAuthPreference};
-    use std::io::{Read, Write};
-    use std::net::{Shutdown, TcpListener, TcpStream};
-    if std::env::var_os("METROTERM_AUTH_PROXY_SSH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ssh_connects_and_reuses_authenticated_proxy",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_AUTH_PROXY_SSH_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_AUTH_PROXY_SSH_CHILD", "ssh_connects_and_reuses_authenticated_proxy", false) {
         return;
     }
     let ssh_port: u16 = std::env::var("METROTERM_TEST_SSH_PORT")
         .unwrap()
         .parse()
         .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let proxy_port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (mut client, _) = listener.accept().unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            let mut b = [0];
-            client.read_exact(&mut b).unwrap();
-            request.push(b[0]);
-        }
-        assert!(
-            request
-                .starts_with(format!("CONNECT target.invalid:{ssh_port} HTTP/1.1\r\n").as_bytes())
-        );
-        assert!(
-            request
-                .windows(b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n".len())
-                .any(|v| v == b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n")
-        );
-        let upstream = TcpStream::connect(("127.0.0.1", ssh_port)).unwrap();
-        client
-            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            .unwrap();
-        client.set_read_timeout(None).unwrap();
-        let mut client_in = client.try_clone().unwrap();
-        let mut upstream_out = upstream.try_clone().unwrap();
-        let forward = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut client_in, &mut upstream_out);
-            let _ = upstream_out.shutdown(Shutdown::Write);
-        });
-        let mut upstream_in = upstream;
-        let _ = std::io::copy(&mut upstream_in, &mut client);
-        let _ = client.shutdown(Shutdown::Both);
-        forward.join().unwrap();
-    });
-    let mut profile = ConnectionProfile::local_default();
+    let (proxy_port, server) = http_connect_proxy(ssh_port, true);
+    let mut profile = ssh_profile("target.invalid", ssh_port);
     profile.id = "ssh-proxy-fixture".into();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "target.invalid".into();
-    profile.port = ssh_port;
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
     profile.ssh_auth = SshAuthPreference::Agent;
     profile.proxy = ProxySpec::HttpConnect {
         host: "127.0.0.1".into(),
         port: proxy_port,
     };
     profile.proxy_username = Some("user".into());
-    let open = |id, profile| {
-        TerminalSessionHandle::spawn(
-            id,
-            profile,
-            TerminalGridSize::default(),
-            TerminalScheme::dark(),
-            true,
-        )
-        .unwrap()
-    };
-    let first = open("proxy-first", profile.clone());
+    let first = open_test_session("proxy-first", profile.clone());
     let mut proxy_prompt = None;
     wait(|| {
         proxy_prompt = first.ssh_password_prompts().try_recv().ok();
@@ -669,7 +565,7 @@ fn ssh_connects_and_reuses_authenticated_proxy() {
     assert!(first.answer_ssh_prompt(prompt, true));
     wait(|| first.is_alive() || first.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(first.is_alive());
-    let second = open("proxy-second", profile);
+    let second = open_test_session("proxy-second", profile);
     wait(|| second.is_alive() || second.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(second.is_alive());
     assert!(second.ssh_host_key_prompts().try_recv().is_err());
@@ -686,8 +582,6 @@ fn ssh_connects_and_reuses_authenticated_proxy() {
 #[ignore = "requires disposable sshd and agent fixture"]
 fn ssh_connects_using_stored_global_proxy() {
     use metroterm_session::{ProxySpec, SshAuthPreference};
-    use std::io::{Read, Write};
-    use std::net::{Shutdown, TcpListener, TcpStream};
     // The stored-proxy path needs a Secret Service on a session bus; the
     // keyring harness (test-keyring-integration.sh) runs this test against its
     // own disposable bus, while a bare run has no credential store at all.
@@ -695,70 +589,16 @@ fn ssh_connects_using_stored_global_proxy() {
         eprintln!("skipping stored global proxy test: no D-Bus session bus");
         return;
     }
-    if std::env::var_os("METROTERM_STORED_PROXY_SSH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ssh_connects_using_stored_global_proxy",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_STORED_PROXY_SSH_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_STORED_PROXY_SSH_CHILD", "ssh_connects_using_stored_global_proxy", false) {
         return;
     }
     let ssh_port: u16 = std::env::var("METROTERM_TEST_SSH_PORT")
         .unwrap()
         .parse()
         .unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let proxy_port = listener.local_addr().unwrap().port();
-    let server = std::thread::spawn(move || {
-        let (mut client, _) = listener.accept().unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let mut request = Vec::new();
-        while !request.ends_with(b"\r\n\r\n") {
-            let mut b = [0];
-            client.read_exact(&mut b).unwrap();
-            request.push(b[0]);
-        }
-        assert!(
-            request
-                .starts_with(format!("CONNECT target.invalid:{ssh_port} HTTP/1.1\r\n").as_bytes())
-        );
-        assert!(
-            request
-                .windows(b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n".len())
-                .any(|v| v == b"Proxy-Authorization: Basic dXNlcjpwYXNz\r\n")
-        );
-        let upstream = TcpStream::connect(("127.0.0.1", ssh_port)).unwrap();
-        client
-            .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
-            .unwrap();
-        client.set_read_timeout(None).unwrap();
-        let mut client_in = client.try_clone().unwrap();
-        let mut upstream_out = upstream.try_clone().unwrap();
-        let forward = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut client_in, &mut upstream_out);
-            let _ = upstream_out.shutdown(Shutdown::Write);
-        });
-        let mut upstream_in = upstream;
-        let _ = std::io::copy(&mut upstream_in, &mut client);
-        let _ = client.shutdown(Shutdown::Both);
-        forward.join().unwrap();
-    });
-    let mut profile = ConnectionProfile::local_default();
+    let (proxy_port, server) = http_connect_proxy(ssh_port, true);
+    let mut profile = ssh_profile("target.invalid", ssh_port);
     profile.id = "ssh-proxy-fixture".into();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "target.invalid".into();
-    profile.port = ssh_port;
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
     profile.ssh_auth = SshAuthPreference::Agent;
     profile.proxy = ProxySpec::HttpConnect {
         host: "127.0.0.1".into(),
@@ -774,17 +614,7 @@ fn ssh_connects_using_stored_global_proxy() {
     .unwrap();
     profile.global_proxy_credential_id = Some(credential.clone());
     let proxy_spec = profile.proxy.clone();
-    let open = |id, profile| {
-        TerminalSessionHandle::spawn(
-            id,
-            profile,
-            TerminalGridSize::default(),
-            TerminalScheme::dark(),
-            true,
-        )
-        .unwrap()
-    };
-    let first = open("proxy-first", profile.clone());
+    let first = open_test_session("proxy-first", profile.clone());
     // The first SSH session must read the global credential without prompting.
     assert!(first.ssh_password_prompts().try_recv().is_err());
     let mut prompt = None;
@@ -797,7 +627,7 @@ fn ssh_connects_using_stored_global_proxy() {
     assert!(first.answer_ssh_prompt(prompt, true));
     wait(|| first.is_alive() || first.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(first.is_alive());
-    let second = open("proxy-second", profile);
+    let second = open_test_session("proxy-second", profile);
     wait(|| second.is_alive() || second.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(second.is_alive());
     assert!(second.ssh_host_key_prompts().try_recv().is_err());
@@ -817,20 +647,7 @@ fn two_jump_route_verifies_each_host_and_reuses_final_connection() {
     use metroterm_session::{SessionAuthPromptKind, SshAuthPreference, SshJump};
     use std::io;
     use std::net::{Shutdown, TcpListener, TcpStream};
-    if std::env::var_os("METROTERM_JUMP_SSH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "two_jump_route_verifies_each_host_and_reuses_final_connection",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_JUMP_SSH_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_JUMP_SSH_CHILD", "two_jump_route_verifies_each_host_and_reuses_final_connection", false) {
         return;
     }
     let ssh_port: u16 = std::env::var("METROTERM_TEST_SSH_PORT")
@@ -884,17 +701,7 @@ fn two_jump_route_verifies_each_host_and_reuses_final_connection() {
             from_profile: false,
         },
     ];
-    let open = |id, profile| {
-        TerminalSessionHandle::spawn(
-            id,
-            profile,
-            TerminalGridSize::default(),
-            TerminalScheme::dark(),
-            true,
-        )
-        .unwrap()
-    };
-    let first = open("jump-first", profile.clone());
+    let first = open_test_session("jump-first", profile.clone());
     for (index, expected) in [ssh_port, ports[0], ports[1]].into_iter().enumerate() {
         let mut prompt = None;
         wait(|| {
@@ -938,7 +745,7 @@ fn two_jump_route_verifies_each_host_and_reuses_final_connection() {
             .map(|r| r.text.as_ref())
             .collect::<Vec<_>>()
     );
-    let second = open("jump-second", profile);
+    let second = open_test_session("jump-second", profile);
     wait(|| second.is_alive() || second.runtime_state() == SessionRuntimeState::Disconnected);
     assert!(second.is_alive());
     assert!(second.ssh_host_key_prompts().try_recv().is_err());
@@ -956,20 +763,7 @@ fn two_jump_route_verifies_each_host_and_reuses_final_connection() {
 fn jump_rejection_and_cancellation_do_not_contact_target() {
     use metroterm_session::{SshAuthPreference, SshJump};
     use std::net::TcpListener;
-    if std::env::var_os("METROTERM_JUMP_CANCEL_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "jump_rejection_and_cancellation_do_not_contact_target",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_JUMP_CANCEL_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_JUMP_CANCEL_CHILD", "jump_rejection_and_cancellation_do_not_contact_target", false) {
         return;
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -991,14 +785,7 @@ fn jump_rejection_and_cancellation_do_not_contact_target() {
         remember_password: false,
         from_profile: false,
     }];
-    let session = TerminalSessionHandle::spawn(
-        "jump-cancel",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let session = open_test_session("jump-cancel", profile);
     let mut old = None;
     wait(|| {
         old = session.ssh_host_key_prompts().try_recv().ok();
@@ -1026,41 +813,13 @@ fn jump_rejection_and_cancellation_do_not_contact_target() {
 #[ignore = "requires disposable sshd and encrypted key fixture"]
 fn configured_private_key_path_still_prompts_for_passphrase() {
     use metroterm_session::{SessionAuthPromptKind, SshAuthPreference};
-    if std::env::var_os("METROTERM_KEY_PATH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "configured_private_key_path_still_prompts_for_passphrase",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_KEY_PATH_CHILD", "1")
-            .env("HOME", home.path())
-            .env_remove("SSH_AUTH_SOCK")
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_KEY_PATH_CHILD", "configured_private_key_path_still_prompts_for_passphrase", true) {
         return;
     }
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
+    let mut profile = ssh_test_profile();
     profile.ssh_auth = SshAuthPreference::Auto;
     profile.ssh_identity_file = Some(std::env::var("METROTERM_TEST_SSH_KEY").unwrap());
-    let session = TerminalSessionHandle::spawn(
-        "saved-key-path",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let session = open_test_session("saved-key-path", profile);
     let mut host = None;
     wait(|| {
         host = session.ssh_host_key_prompts().try_recv().ok();
@@ -1092,42 +851,15 @@ fn configured_private_key_path_still_prompts_for_passphrase() {
 #[ignore = "requires disposable sshd with SFTP and agent fixture"]
 fn sftp_lists_real_directory_on_current_ssh_connection() {
     use metroterm_session::sftp::list_directory;
-    if std::env::var_os("METROTERM_SFTP_TEST_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "sftp_lists_real_directory_on_current_ssh_connection",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_SFTP_TEST_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_SFTP_TEST_CHILD", "sftp_lists_real_directory_on_current_ssh_connection", false) {
         return;
     }
     let fixture = tempfile::tempdir().unwrap();
     std::fs::create_dir(fixture.path().join("folder")).unwrap();
     std::fs::write(fixture.path().join("hello 世界.txt"), b"hello").unwrap();
     std::fs::write(fixture.path().join(".hidden"), b"x").unwrap();
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "sftp-test",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let profile = ssh_test_profile();
+    let session = open_test_session("sftp-test", profile);
     let prompt = session.ssh_host_key_prompts().recv_blocking().unwrap();
     assert!(session.answer_ssh_prompt(prompt, true));
     wait(|| session.is_alive() || session.runtime_state() == SessionRuntimeState::Disconnected);
@@ -1174,20 +906,7 @@ fn sftp_lists_real_directory_on_current_ssh_connection() {
 #[ignore = "requires disposable sshd with SFTP and agent fixture"]
 fn sftp_batch_checks_conflicts_and_changes_only_selected_files() {
     use metroterm_session::sftp::batch::{RemoteBatchAction as Action, execute};
-    if std::env::var_os("METROTERM_SFTP_BATCH_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "sftp_batch_checks_conflicts_and_changes_only_selected_files",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_SFTP_BATCH_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_SFTP_BATCH_CHILD", "sftp_batch_checks_conflicts_and_changes_only_selected_files", false) {
         return;
     }
     let root = tempfile::tempdir().unwrap();
@@ -1198,22 +917,8 @@ fn sftp_batch_checks_conflicts_and_changes_only_selected_files() {
     std::fs::write(src.join("a"), b"alpha\0").unwrap();
     std::fs::write(src.join("b"), b"beta").unwrap();
     std::fs::write(dst.join("b"), b"existing").unwrap();
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "sftp-batch",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let profile = ssh_test_profile();
+    let session = open_test_session("sftp-batch", profile);
     let prompt = session.ssh_host_key_prompts().recv_blocking().unwrap();
     assert!(session.answer_ssh_prompt(prompt, true));
     wait(|| session.is_alive() || session.runtime_state() == SessionRuntimeState::Disconnected);
@@ -1893,38 +1598,11 @@ fn ssh_local_and_dynamic_tunnels_forward_and_stop() {
     use metroterm_session::tunnel::{LocalKind, start_local, start_remote, start_remote_to};
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
-    if std::env::var_os("METROTERM_TUNNEL_TEST_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "ssh_local_and_dynamic_tunnels_forward_and_stop",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_TUNNEL_TEST_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_TUNNEL_TEST_CHILD", "ssh_local_and_dynamic_tunnels_forward_and_stop", false) {
         return;
     }
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "tunnel-test",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let profile = ssh_test_profile();
+    let session = open_test_session("tunnel-test", profile);
     let prompt = session.ssh_host_key_prompts().recv_blocking().unwrap();
     assert!(session.answer_ssh_prompt(prompt, true));
     wait(|| session.is_alive() || session.runtime_state() == SessionRuntimeState::Disconnected);
@@ -2119,38 +1797,11 @@ fn ssh_local_and_dynamic_tunnels_forward_and_stop() {
 #[test]
 #[ignore = "requires disposable sshd and agent fixture"]
 fn remote_monitor_samples_real_ssh_and_rejects_expired_lease() {
-    if std::env::var_os("METROTERM_MONITOR_TEST_CHILD").is_none() {
-        let home = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "remote_monitor_samples_real_ssh_and_rejects_expired_lease",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("METROTERM_MONITOR_TEST_CHILD", "1")
-            .env("HOME", home.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if rerun_in_child("METROTERM_MONITOR_TEST_CHILD", "remote_monitor_samples_real_ssh_and_rejects_expired_lease", false) {
         return;
     }
-    let mut profile = ConnectionProfile::local_default();
-    profile.transport = TransportKind::Ssh;
-    profile.host = "127.0.0.1".into();
-    profile.port = std::env::var("METROTERM_TEST_SSH_PORT")
-        .unwrap()
-        .parse()
-        .unwrap();
-    profile.username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
-    let session = TerminalSessionHandle::spawn(
-        "monitor-test",
-        profile,
-        TerminalGridSize::default(),
-        TerminalScheme::dark(),
-        true,
-    )
-    .unwrap();
+    let profile = ssh_test_profile();
+    let session = open_test_session("monitor-test", profile);
     let prompt = session.ssh_host_key_prompts().recv_blocking().unwrap();
     assert!(session.answer_ssh_prompt(prompt, true));
     wait(|| session.is_alive() || session.runtime_state() == SessionRuntimeState::Disconnected);

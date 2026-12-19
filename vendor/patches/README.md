@@ -9,6 +9,7 @@
 | `alacritty_terminal-0.26.0.patch` | `alacritty_terminal` | 0.26.0 | `src/` | 主/备用网格只读访问（`primary_grid`/`alternate_grid` 等）、`EraseDisplay` 就地擦除、DEC 47/1047/1049 切换语义、行级内联图片锚点与首行输出时间；`metroterm-vt` 依赖这些扩展 |
 | `icy_sixel-0.7.0.patch` | `icy_sixel` | 0.7.0 | `src/` | 终端不可信输入防护：宽高/像素上限、重复次数与整数溢出检查、流式 DCS 解码限制 |
 | `gpui-pre-linux-0.3.14.patch` | `gpui-pre-linux` | 0.3.14 | `Cargo.toml`、`src/` | X11 SHAPE 输入区域裁剪（`Cargo.toml` 为 `x11rb` 打开 `shape` feature），以及窗口四角按光标主题解析 `top_left_corner` 等专用角光标（X11） |
+| `gpui-pre-wgpu-0.3.14.patch` | `gpui-pre-wgpu` | 0.3.14 | `src/` | 字体回退链链项按正体常规字面做字形覆盖检查，避免斜体字面缺少 `❯` 等字形时落到图标字体导致符号偏大 |
 
 补丁均已用 `patch -p1` 在对应版本的原始 `.crate` 上验证，应用后的 `src/`
 （以及 `gpui-pre-linux` 的 `Cargo.toml`）与 `vendor/` 中的副本逐字节一致。

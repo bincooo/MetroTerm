@@ -172,7 +172,7 @@ async fn pty_channel_opens_when_the_probe_cannot_get_a_session() {
     // The probe needs a second session channel, which this host refuses while
     // the PTY channel is open. Opening the PTY first must leave the session
     // usable: the probe fails and the shell request falls back to plain.
-    let mut pty = tokio::time::timeout(Duration::from_secs(15), client.open_pty(80, 24, 800, 480))
+    let mut pty = tokio::time::timeout(Duration::from_secs(15), client.open_pty("xterm-256color", 80, 24, 800, 480))
         .await
         .expect("open_pty must not wait out the probe timeout")
         .expect("the PTY channel must not be refused because of the probe");

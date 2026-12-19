@@ -36,120 +36,96 @@ fn proxy_profile_creates_live_session_and_exchanges_bytes() {
         std::thread::sleep(Duration::from_millis(500));
         Ok(())
     });
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let result_task = result.clone();
-    crate::desktop_application().run(move |app| {
-        crate::actions::register_keybindings(app);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(30.0), px(30.0)),
-                size(px(1100.0), px(720.0)),
-            ))),
-            show: true,
-            ..Default::default()
-        };
-        let handle = app
-            .open_window(options, |_, cx| {
-                cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx))
-            })
-            .unwrap();
-        app.spawn(async move |app| {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(30.0), px(30.0)),
+            size(px(1100.0), px(720.0)),
+        ))),
+        show: true,
+        ..Default::default()
+    };
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |app| {
+            crate::actions::register_keybindings(app);
+        },
+        options,
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out waiting for Proxy GUI session".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
             let mut session: Option<TerminalSessionHandle> = None;
-            let mut outcome = Err("timed out waiting for Proxy GUI session".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let step = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            wb.draft_session_name = "Proxy fixture".into();
-                            wb.draft_session_host = "target.invalid".into();
-                            wb.draft_session_port = 3333;
-                            wb.draft_transport = TransportKind::RawTcp;
-                            wb.draft_proxy_kind = ProxyKind::HttpConnect;
-                            wb.draft_proxy_host = "127.0.0.1".into();
-                            wb.draft_proxy_port = port;
-                            wb.draft_local_echo = true;
-                            wb.submit_new_session_draft(cx);
-                            let profile = wb
-                                .explorer
-                                .profiles
-                                .iter()
-                                .find(|p| p.name == "Proxy fixture")
-                                .ok_or("profile not saved")?;
-                            if profile.transport != TransportKind::RawTcp
-                                || !profile.local_echo
-                                || profile.port != 3333
-                                || profile.proxy
-                                    != (ProxySpec::HttpConnect {
-                                        host: "127.0.0.1".into(),
-                                        port,
-                                    })
-                            {
-                                return Err("profile fields lost".into());
-                            }
-                            session = wb
-                                .tabs
-                                .last()
-                                .map(|tab| tab.primary_view.read(cx).session.clone());
-                            phase = 1;
-                        }
-                        1 if session.as_ref().is_some_and(|s| {
-                            s.is_alive()
-                                && s.snapshot()
-                                    .rows
-                                    .iter()
-                                    .any(|r| r.text.contains("PROXY_READY"))
-                        }) =>
+
+            let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                match phase {
+                    0 => {
+                        wb.draft_session_name = "Proxy fixture".into();
+                        wb.draft_session_host = "target.invalid".into();
+                        wb.draft_session_port = 3333;
+                        wb.draft_transport = TransportKind::RawTcp;
+                        wb.draft_proxy_kind = ProxyKind::HttpConnect;
+                        wb.draft_proxy_host = "127.0.0.1".into();
+                        wb.draft_proxy_port = port;
+                        wb.draft_local_echo = true;
+                        wb.submit_new_session_draft(cx);
+                        let profile = wb
+                            .explorer
+                            .profiles
+                            .iter()
+                            .find(|p| p.name == "Proxy fixture")
+                            .ok_or("profile not saved")?;
+                        if profile.transport != TransportKind::RawTcp
+                            || !profile.local_echo
+                            || profile.port != 3333
+                            || profile.proxy
+                                != (ProxySpec::HttpConnect {
+                                    host: "127.0.0.1".into(),
+                                    port,
+                                })
                         {
-                            session.as_ref().unwrap().send_raw(b"GUI_GO");
-                            phase = 2;
+                            return Err("profile fields lost".into());
                         }
-                        2 if session.as_ref().is_some_and(|s| {
-                            s.snapshot()
+                        session = wb
+                            .tabs
+                            .last()
+                            .map(|tab| tab.primary_view.read(cx).session.clone());
+                        phase = 1;
+                    }
+                    1 if session.as_ref().is_some_and(|s| {
+                        s.is_alive()
+                            && s.snapshot()
                                 .rows
                                 .iter()
-                                .any(|r| r.text.contains("PROXY_REPLY"))
-                        }) =>
-                        {
-                            for tab in &wb.tabs {
-                                tab.primary_view.read(cx).session.shutdown();
-                            }
-                            return Ok(true);
+                                .any(|r| r.text.contains("PROXY_READY"))
+                    }) =>
+                    {
+                        session.as_ref().unwrap().send_raw(b"GUI_GO");
+                        phase = 2;
+                    }
+                    2 if session.as_ref().is_some_and(|s| {
+                        s.snapshot()
+                            .rows
+                            .iter()
+                            .any(|r| r.text.contains("PROXY_REPLY"))
+                    }) =>
+                    {
+                        for tab in &wb.tabs {
+                            tab.primary_view.read(cx).session.shutdown();
                         }
-                        _ => {}
+                        return Ok(true);
                     }
-                    Ok(false)
-                });
-                match step {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(error)) => {
-                        outcome = Err(error);
-                        break;
-                    }
-                    Err(error) => {
-                        outcome = Err(format!("window update failed: {error}"));
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *result_task.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI task did not finish")
-        .expect("Proxy GUI test failed");
+                Ok(false)
+            });
+            step.map_err(|e| format!("window update failed: {e}"))
+        },
+        None,
+    )
+    .expect("Proxy GUI test failed");
     server.join().unwrap().expect("Proxy fixture failed");
 }
 
@@ -302,133 +278,108 @@ fn global_proxy_profile_inherits_without_direct_fallback() {
         std::thread::sleep(Duration::from_millis(500));
         Ok(())
     });
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let result_task = result.clone();
-    crate::desktop_application().run(move |app| {
-        crate::actions::register_keybindings(app);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(30.0), px(30.0)),
-                size(px(1100.0), px(720.0)),
-            ))),
-            show: true,
-            ..Default::default()
-        };
-        let handle = app
-            .open_window(options, |_, cx| {
-                cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx))
-            })
-            .unwrap();
-        app.spawn(async move |app| {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(30.0), px(30.0)),
+            size(px(1100.0), px(720.0)),
+        ))),
+        show: true,
+        ..Default::default()
+    };
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |app| {
+            crate::actions::register_keybindings(app);
+        },
+        options,
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        (),
+        "timed out waiting for Proxy GUI session".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
             let mut session: Option<TerminalSessionHandle> = None;
-            let mut outcome = Err("timed out waiting for Proxy GUI session".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let step = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            wb.layout.active_modal = Some(ActiveModal::ProxySettings);
-                            wb.draft_proxy_kind = ProxyKind::HttpConnect;
-                            wb.draft_proxy_host = "127.0.0.1".into();
-                            wb.draft_proxy_port = port;
-                            wb.save_global_proxy(cx);
-                            let saved =
-                                Workbench::settings_path().ok_or("missing workspace path")?;
-                            let bytes = std::fs::read(saved).map_err(|e| e.to_string())?;
-                            let saved: SavedSettings =
-                                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-                            if saved.global_proxy
-                                != (ProxySpec::HttpConnect {
-                                    host: "127.0.0.1".into(),
-                                    port,
-                                })
-                            {
-                                return Err("global proxy did not persist".into());
-                            }
-                            wb.draft_session_name = "Proxy fixture".into();
-                            wb.draft_session_host = "target.invalid".into();
-                            wb.draft_session_port = 3333;
-                            wb.draft_transport = TransportKind::RawTcp;
-                            wb.draft_proxy_kind = ProxyKind::Global;
-                            wb.draft_local_echo = true;
-                            wb.submit_new_session_draft(cx);
-                            let profile = wb
-                                .explorer
-                                .profiles
-                                .iter()
-                                .find(|p| p.name == "Proxy fixture")
-                                .ok_or("profile not saved")?;
-                            if profile.transport != TransportKind::RawTcp
-                                || !profile.local_echo
-                                || profile.port != 3333
-                                || !profile.use_global_proxy
-                                || profile.proxy != ProxySpec::None
-                            {
-                                return Err("profile fields lost".into());
-                            }
-                            session = wb
-                                .tabs
-                                .last()
-                                .map(|tab| tab.primary_view.read(cx).session.clone());
-                            phase = 1;
-                        }
-                        1 if session.as_ref().is_some_and(|s| {
-                            s.is_alive()
-                                && s.snapshot()
-                                    .rows
-                                    .iter()
-                                    .any(|r| r.text.contains("PROXY_READY"))
-                        }) =>
+
+            let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                match phase {
+                    0 => {
+                        wb.layout.active_modal = Some(ActiveModal::ProxySettings);
+                        wb.draft_proxy_kind = ProxyKind::HttpConnect;
+                        wb.draft_proxy_host = "127.0.0.1".into();
+                        wb.draft_proxy_port = port;
+                        wb.save_global_proxy(cx);
+                        let saved = Workbench::settings_path().ok_or("missing workspace path")?;
+                        let bytes = std::fs::read(saved).map_err(|e| e.to_string())?;
+                        let saved: SavedSettings =
+                            serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                        if saved.global_proxy
+                            != (ProxySpec::HttpConnect {
+                                host: "127.0.0.1".into(),
+                                port,
+                            })
                         {
-                            session.as_ref().unwrap().send_raw(b"GUI_GO");
-                            phase = 2;
+                            return Err("global proxy did not persist".into());
                         }
-                        2 if session.as_ref().is_some_and(|s| {
-                            s.snapshot()
+                        wb.draft_session_name = "Proxy fixture".into();
+                        wb.draft_session_host = "target.invalid".into();
+                        wb.draft_session_port = 3333;
+                        wb.draft_transport = TransportKind::RawTcp;
+                        wb.draft_proxy_kind = ProxyKind::Global;
+                        wb.draft_local_echo = true;
+                        wb.submit_new_session_draft(cx);
+                        let profile = wb
+                            .explorer
+                            .profiles
+                            .iter()
+                            .find(|p| p.name == "Proxy fixture")
+                            .ok_or("profile not saved")?;
+                        if profile.transport != TransportKind::RawTcp
+                            || !profile.local_echo
+                            || profile.port != 3333
+                            || !profile.use_global_proxy
+                            || profile.proxy != ProxySpec::None
+                        {
+                            return Err("profile fields lost".into());
+                        }
+                        session = wb
+                            .tabs
+                            .last()
+                            .map(|tab| tab.primary_view.read(cx).session.clone());
+                        phase = 1;
+                    }
+                    1 if session.as_ref().is_some_and(|s| {
+                        s.is_alive()
+                            && s.snapshot()
                                 .rows
                                 .iter()
-                                .any(|r| r.text.contains("PROXY_REPLY"))
-                        }) =>
-                        {
-                            for tab in &wb.tabs {
-                                tab.primary_view.read(cx).session.shutdown();
-                            }
-                            return Ok(true);
+                                .any(|r| r.text.contains("PROXY_READY"))
+                    }) =>
+                    {
+                        session.as_ref().unwrap().send_raw(b"GUI_GO");
+                        phase = 2;
+                    }
+                    2 if session.as_ref().is_some_and(|s| {
+                        s.snapshot()
+                            .rows
+                            .iter()
+                            .any(|r| r.text.contains("PROXY_REPLY"))
+                    }) =>
+                    {
+                        for tab in &wb.tabs {
+                            tab.primary_view.read(cx).session.shutdown();
                         }
-                        _ => {}
+                        return Ok(true);
                     }
-                    Ok(false)
-                });
-                match step {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(error)) => {
-                        outcome = Err(error);
-                        break;
-                    }
-                    Err(error) => {
-                        outcome = Err(format!("window update failed: {error}"));
-                        break;
-                    }
+                    _ => {}
                 }
-            }
-            *result_task.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI task did not finish")
-        .expect("Proxy GUI test failed");
+                Ok(false)
+            });
+            step.map_err(|e| format!("window update failed: {e}"))
+        },
+        None,
+    )
+    .expect("Proxy GUI test failed");
     server.join().unwrap().expect("Proxy fixture failed");
 }
 
@@ -471,129 +422,108 @@ fn authenticated_proxy_profile_prompts_and_exchanges_bytes() {
         std::thread::sleep(Duration::from_millis(500));
         Ok(())
     });
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let result_task = result.clone();
-    crate::desktop_application().run(move |app| {
-        crate::actions::register_keybindings(app);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(30.0), px(30.0)),
-                size(px(1100.0), px(720.0)),
-            ))),
-            show: true,
-            ..Default::default()
-        };
-        let handle = app
-            .open_window(options, |_, cx| {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            point(px(30.0), px(30.0)),
+            size(px(1100.0), px(720.0)),
+        ))),
+        show: true,
+        ..Default::default()
+    };
+    run_gui_phases(
+        150,
+        Duration::from_millis(100),
+        |app| {
+crate::actions::register_keybindings(app);
+        },
+        options,
+        |_, cx| {
                 cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx))
-            })
-            .unwrap();
-        app.spawn(async move |app| {
+            },
+        (),
+        "timed out waiting for Proxy GUI session".to_owned(),
+        None,
+                move |_, app, handle| {
+
             let mut phase = 0;
             let mut session: Option<TerminalSessionHandle> = None;
-            let mut outcome = Err("timed out waiting for Proxy GUI session".to_owned());
-            for _ in 0..150 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let step = handle.update(app, |wb, window, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            wb.draft_session_name = "Proxy fixture".into();
-                            wb.draft_session_host = "target.invalid".into();
-                            wb.draft_session_port = 3333;
-                            wb.draft_transport = TransportKind::RawTcp;
-                            wb.draft_proxy_kind = ProxyKind::HttpConnect;
-                            wb.draft_proxy_host = "127.0.0.1".into();
-                            wb.draft_proxy_port = port;
-                            wb.draft_proxy_username = "user".into();
-                            wb.draft_local_echo = true;
-                            wb.submit_new_session_draft(cx);
-                            let profile = wb
-                                .explorer
-                                .profiles
-                                .iter()
-                                .find(|p| p.name == "Proxy fixture")
-                                .ok_or("profile not saved")?;
-                            if profile.transport != TransportKind::RawTcp
-                                || profile.proxy_username.as_deref() != Some("user")
-                                || !profile.local_echo
-                                || profile.port != 3333
-                                || profile.proxy
-                                    != (ProxySpec::HttpConnect {
-                                        host: "127.0.0.1".into(),
-                                        port,
-                                    })
-                            {
-                                return Err("profile fields lost".into());
+
+            let step = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
+                        match phase {
+                            0 => {
+                                wb.draft_session_name = "Proxy fixture".into();
+                                wb.draft_session_host = "target.invalid".into();
+                                wb.draft_session_port = 3333;
+                                wb.draft_transport = TransportKind::RawTcp;
+                                wb.draft_proxy_kind = ProxyKind::HttpConnect;
+                                wb.draft_proxy_host = "127.0.0.1".into();
+                                wb.draft_proxy_port = port;
+                                wb.draft_proxy_username = "user".into();
+                                wb.draft_local_echo = true;
+                                wb.submit_new_session_draft(cx);
+                                let profile = wb
+                                    .explorer
+                                    .profiles
+                                    .iter()
+                                    .find(|p| p.name == "Proxy fixture")
+                                    .ok_or("profile not saved")?;
+                                if profile.transport != TransportKind::RawTcp
+                                    || profile.proxy_username.as_deref() != Some("user")
+                                    || !profile.local_echo
+                                    || profile.port != 3333
+                                    || profile.proxy
+                                        != (ProxySpec::HttpConnect {
+                                            host: "127.0.0.1".into(),
+                                            port,
+                                        })
+                                {
+                                    return Err("profile fields lost".into());
+                                }
+                                session = wb
+                                    .tabs
+                                    .last()
+                                    .map(|tab| tab.primary_view.read(cx).session.clone());
+                                phase = 1;
                             }
-                            session = wb
-                                .tabs
-                                .last()
-                                .map(|tab| tab.primary_view.read(cx).session.clone());
-                            phase = 1;
-                        }
-                        1 if wb.ssh_password_prompt.is_some() => {
-                            if !matches!(&wb.ssh_password_prompt.as_ref().unwrap().2.kind, SessionAuthPromptKind::ProxyPassword { username, .. } if username == "user") { return Err("wrong prompt".into()); }
-                            wb.ssh_password.push_str("pass");
-                            wb.respond_ssh_password(true, window, cx);
-                            if !wb.ssh_password.is_empty() { return Err("password buffer was not cleared".into()); }
-                            phase = 2;
-                        }
-                        2 if session.as_ref().is_some_and(|s| {
-                            s.is_alive()
-                                && s.snapshot()
+                            1 if wb.ssh_password_prompt.is_some() => {
+                                if !matches!(&wb.ssh_password_prompt.as_ref().unwrap().2.kind, SessionAuthPromptKind::ProxyPassword { username, .. } if username == "user") { return Err("wrong prompt".into()); }
+                                wb.ssh_password.push_str("pass");
+                                wb.respond_ssh_password(true, window, cx);
+                                if !wb.ssh_password.is_empty() { return Err("password buffer was not cleared".into()); }
+                                phase = 2;
+                            }
+                            2 if session.as_ref().is_some_and(|s| {
+                                s.is_alive()
+                                    && s.snapshot()
+                                        .rows
+                                        .iter()
+                                        .any(|r| r.text.contains("PROXY_READY"))
+                            }) =>
+                            {
+                                session.as_ref().unwrap().send_raw(b"GUI_GO");
+                                phase = 3;
+                            }
+                            3 if session.as_ref().is_some_and(|s| {
+                                s.snapshot()
                                     .rows
                                     .iter()
-                                    .any(|r| r.text.contains("PROXY_READY"))
-                        }) =>
-                        {
-                            session.as_ref().unwrap().send_raw(b"GUI_GO");
-                            phase = 3;
-                        }
-                        3 if session.as_ref().is_some_and(|s| {
-                            s.snapshot()
-                                .rows
-                                .iter()
-                                .any(|r| r.text.contains("PROXY_REPLY"))
-                        }) =>
-                        {
-                            for tab in &wb.tabs {
-                                tab.primary_view.read(cx).session.shutdown();
+                                    .any(|r| r.text.contains("PROXY_REPLY"))
+                            }) =>
+                            {
+                                for tab in &wb.tabs {
+                                    tab.primary_view.read(cx).session.shutdown();
+                                }
+                                return Ok(true);
                             }
-                            return Ok(true);
+                            _ => {}
                         }
-                        _ => {}
-                    }
-                    Ok(false)
-                });
-                match step {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(error)) => {
-                        outcome = Err(error);
-                        break;
-                    }
-                    Err(error) => {
-                        outcome = Err(format!("window update failed: {error}"));
-                        break;
-                    }
-                }
-            }
-            *result_task.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI task did not finish")
-        .expect("Proxy GUI test failed");
+                        Ok(false)
+
+            });
+            step.map_err(|e| format!("window update failed: {e}"))
+        },
+        None
+    ).expect("Proxy GUI test failed");
     server.join().unwrap().expect("Proxy fixture failed");
 }
 
@@ -1229,7 +1159,10 @@ fn default_and_active_session_settings_are_isolated_and_persisted() {
                             .map_err(|e| e.to_string())?,
                     )
                     .map_err(|e| e.to_string())?;
-                    let template = saved.default_session.ok_or("defaults were not persisted")?;
+                    let template = saved
+                        .default_session
+                        .clone()
+                        .ok_or("defaults were not persisted")?;
                     if template.transport != TransportKind::Telnet
                         || template.port != 2323
                         || !template.host.is_empty()
@@ -1412,123 +1345,96 @@ fn invalid_session_fields_are_not_saved_or_connected() {
 fn global_proxy_password_saves_to_keyring_and_restores_without_plaintext() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
-    let output = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let result = output.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, false, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        250,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, false, cx)),
+        (),
+        "global proxy save timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut started = false;
-            let mut outcome = Err("global proxy save timed out".to_owned());
-            for _ in 0..250 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let r = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    if !started {
-                        wb.layout.active_modal = Some(ActiveModal::ProxySettings);
-                        wb.draft_proxy_kind = ProxyKind::HttpConnect;
-                        wb.draft_proxy_host = "proxy.fixture".into();
-                        wb.draft_proxy_port = 8080;
-                        wb.draft_proxy_username = "fixture-user".into();
-                        wb.draft_proxy_remember_password = true;
-                        wb.proxy_test_password
-                            .push_str("fixture-password-never-real");
-                        wb.save_global_proxy(cx);
-                        started = true;
-                        return Ok(false);
-                    }
-                    if wb.global_proxy_saving {
-                        return Ok(false);
-                    }
-                    if std::env::var_os("METROTERM_EXPECT_NO_STORE").is_some() {
-                        if wb.global_proxy != ProxySpec::None
-                            || wb.global_proxy_credential_id.is_some()
-                            || wb.layout.active_modal != Some(ActiveModal::ProxySettings)
-                            || !wb.status_message.contains("credential store")
-                        {
-                            return Err(format!(
-                                "credential-store failure did not fail closed: {}",
-                                wb.status_message
-                            ));
-                        }
-                        for path in [Workbench::persistence_path(), Workbench::settings_path()]
-                            .into_iter()
-                            .flatten()
-                            .filter(|path| path.exists())
-                        {
-                            let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-                            if json.contains("fixture-password-never-real") {
-                                return Err("plaintext leaked into configuration".into());
-                            }
-                        }
-                        return Ok(true);
-                    }
-                    let id = wb
-                        .global_proxy_credential_id
-                        .clone()
-                        .ok_or_else(|| format!("save failed: {}", wb.status_message))?;
-                    if id.len() != 32 || !wb.proxy_test_password.is_empty() {
-                        return Err("credential state incorrect".into());
+
+            update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                if !started {
+                    wb.layout.active_modal = Some(ActiveModal::ProxySettings);
+                    wb.draft_proxy_kind = ProxyKind::HttpConnect;
+                    wb.draft_proxy_host = "proxy.fixture".into();
+                    wb.draft_proxy_port = 8080;
+                    wb.draft_proxy_username = "fixture-user".into();
+                    wb.draft_proxy_remember_password = true;
+                    wb.proxy_test_password
+                        .push_str("fixture-password-never-real");
+                    wb.save_global_proxy(cx);
+                    started = true;
+                    return Ok(false);
+                }
+                if wb.global_proxy_saving {
+                    return Ok(false);
+                }
+                if std::env::var_os("METROTERM_EXPECT_NO_STORE").is_some() {
+                    if wb.global_proxy != ProxySpec::None
+                        || wb.global_proxy_credential_id.is_some()
+                        || wb.layout.active_modal != Some(ActiveModal::ProxySettings)
+                        || !wb.status_message.contains("credential store")
+                    {
+                        return Err(format!(
+                            "credential-store failure did not fail closed: {}",
+                            wb.status_message
+                        ));
                     }
                     for path in [Workbench::persistence_path(), Workbench::settings_path()]
                         .into_iter()
                         .flatten()
+                        .filter(|path| path.exists())
                     {
                         let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
                         if json.contains("fixture-password-never-real") {
                             return Err("plaintext leaked into configuration".into());
                         }
                     }
-                    let restored = cx.new(|cx| Workbench::new(MetroThemeMode::Light, false, cx));
-                    restored.update(cx, |wb, cx| {
-                        assert!(wb.restore_workspaces(cx));
-                        assert_eq!(wb.global_proxy_credential_id.as_deref(), Some(id.as_str()));
-                        assert_eq!(wb.global_proxy_username.as_deref(), Some("fixture-user"));
-                        assert_eq!(
-                            wb.global_proxy,
-                            ProxySpec::HttpConnect {
-                                host: "proxy.fixture".into(),
-                                port: 8080
-                            }
-                        );
-                    });
-                    Ok(true)
-                });
-                match r {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
-                    }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(error)) => {
-                        outcome = Err(error);
-                        break;
-                    }
-                    Err(error) => {
-                        outcome = Err(error.to_string());
-                        break;
+                    return Ok(true);
+                }
+                let id = wb
+                    .global_proxy_credential_id
+                    .clone()
+                    .ok_or_else(|| format!("save failed: {}", wb.status_message))?;
+                if id.len() != 32 || !wb.proxy_test_password.is_empty() {
+                    return Err("credential state incorrect".into());
+                }
+                for path in [Workbench::persistence_path(), Workbench::settings_path()]
+                    .into_iter()
+                    .flatten()
+                {
+                    let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+                    if json.contains("fixture-password-never-real") {
+                        return Err("plaintext leaked into configuration".into());
                     }
                 }
-            }
-            *result.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    output
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("secure global proxy round trip");
+                let restored = cx.new(|cx| Workbench::new(MetroThemeMode::Light, false, cx));
+                restored.update(cx, |wb, cx| {
+                    assert!(wb.restore_workspaces(cx));
+                    assert_eq!(wb.global_proxy_credential_id.as_deref(), Some(id.as_str()));
+                    assert_eq!(wb.global_proxy_username.as_deref(), Some("fixture-user"));
+                    assert_eq!(
+                        wb.global_proxy,
+                        ProxySpec::HttpConnect {
+                            host: "proxy.fixture".into(),
+                            port: 8080
+                        }
+                    );
+                });
+                Ok(true)
+            })
+        },
+        None,
+    )
+    .expect("secure global proxy round trip");
 }
 
 #[test]
@@ -1536,247 +1442,217 @@ fn global_proxy_password_saves_to_keyring_and_restores_without_plaintext() {
 fn global_proxy_scrollbar_and_fixed_footer_support_mouse() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
-    let result = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let output = result.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                        point(px(30.0), px(30.0)),
-                        size(px(1100.0), px(800.0)),
-                    ))),
-                    show: true,
-                    ..Default::default()
-                },
-                |window, cx| {
-                    let wb = cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx));
-                    wb.update(cx, |wb, cx| wb.observe_popup_parent(window, cx));
-                    wb
-                },
-            )
-            .unwrap();
-        app.spawn(async move |app| {
-            let mut phase = 0;
+    run_gui_phases(
+        300,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(30.0), px(30.0)),
+                size(px(1100.0), px(800.0)),
+            ))),
+            show: true,
+            ..Default::default()
+        },
+        |window, cx| {
+            let wb = cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx));
+            wb.update(cx, |wb, cx| wb.observe_popup_parent(window, cx));
+            wb
+        },
+        0u32,
+        "proxy scroll GUI timed out".to_owned(),
+        Some(Box::new(|phase| *phase)),
+        move |phase, app, handle| {
             let mut ticks = 0;
             let mut footer = None;
-            let mut outcome = Err("proxy scroll GUI timed out".to_owned());
-            for _ in 0..300 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let step = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    match phase {
-                        0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
-                            wb.open_modal_window(ActiveModal::ProxySettings, cx);
-                            wb.draft_proxy_kind = ProxyKind::Socks5;
-                            wb.draft_proxy_host = "fixture.invalid".into();
-                            cx.notify();
-                            phase = 1;
-                        }
-                        1 => {
-                            ticks += 1;
-                            if ticks == 2 {
-                                let found = std::process::Command::new("xdotool")
-                                    .args(["search", "--onlyvisible", "--name", "^PROXY$"])
-                                    .output()
-                                    .map_err(|e| e.to_string())?;
-                                let windows =
-                                    String::from_utf8(found.stdout).map_err(|e| e.to_string())?;
-                                let id = windows.lines().last().ok_or("proxy window not found")?;
-                                if !std::process::Command::new("xdotool")
-                                    .args(["windowsize", "--sync", id, "486", "320"])
-                                    .status()
-                                    .map_err(|e| e.to_string())?
-                                    .success()
-                                {
-                                    return Err("could not resize proxy dialog".into());
-                                }
-                            }
-                            if ticks < 10 {
-                                return Ok(false);
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |dlg, window, _| -> Result<(), String> {
-                                    let max = f32::from(dlg.scroll_handle.max_offset().y);
-                                    if max < 10.0 {
-                                        return Err(format!("expected overflow, max={max}"));
-                                    }
-                                    let b = dlg.scroll_handle.bounds();
-                                    let save = dlg
-                                        .preferences_save_bounds
-                                        .get()
-                                        .ok_or("save bounds missing")?;
-                                    if save.origin.y < b.origin.y + b.size.height {
-                                        return Err("footer overlaps content".into());
-                                    }
-                                    footer = Some(save);
-                                    mouse_command(
-                                        window,
-                                        b.center().x,
-                                        b.center().y,
-                                        &["click", "--repeat", "12", "5"],
-                                    )?;
-                                    Ok(())
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 2;
-                        }
-                        2 => {
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |dlg, window, _| -> Result<(), String> {
-                                    let max = f32::from(dlg.scroll_handle.max_offset().y);
-                                    let offset = f32::from(dlg.scroll_handle.offset().y);
-                                    if (offset + max).abs() > 2.0 {
-                                        return Err(format!(
-                                            "wheel did not reach bottom: {offset}/{max}"
-                                        ));
-                                    }
-                                    if Some(
-                                        dlg.preferences_save_bounds.get().ok_or("save missing")?,
-                                    ) != footer
-                                    {
-                                        return Err("footer moved when scrolling".into());
-                                    }
-                                    let b = dlg.scroll_handle.bounds();
-                                    let geo = create_scrollbar_geometry(
-                                        f32::from(b.size.height),
-                                        max,
-                                        offset,
-                                    );
-                                    mouse_command(
-                                        window,
-                                        b.origin.x + b.size.width - px(7.0),
-                                        b.origin.y + px(geo.thumb_start + geo.thumb_size * 0.5),
-                                        &["mousedown", "1"],
-                                    )?;
-                                    Ok(())
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 3;
-                        }
-                        3 => {
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |dlg, window, _| -> Result<(), String> {
-                                    if dlg.settings_scroll_drag.is_none() {
-                                        return Err("thumb did not start dragging".into());
-                                    }
-                                    let b = dlg.scroll_handle.bounds();
-                                    mouse_command(
-                                        window,
-                                        b.origin.x + b.size.width - px(7.0),
-                                        b.origin.y + px(2.0),
-                                        &[],
-                                    )?;
-                                    Ok(())
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 4;
-                        }
-                        4 => {
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |dlg, window, _| -> Result<(), String> {
-                                    let offset = f32::from(dlg.scroll_handle.offset().y);
-                                    if offset.abs() > 3.0 {
-                                        return Err(format!("drag did not reach top: {offset}"));
-                                    }
-                                    if Some(
-                                        dlg.preferences_save_bounds.get().ok_or("save missing")?,
-                                    ) != footer
-                                    {
-                                        return Err("footer moved during drag".into());
-                                    }
-                                    let cancel = dlg
-                                        .preferences_cancel_bounds
-                                        .get()
-                                        .ok_or("cancel missing")?
-                                        .center();
-                                    mouse_command(
-                                        window,
-                                        cancel.x,
-                                        cancel.y,
-                                        &["mouseup", "1", "click", "1"],
-                                    )?;
-                                    Ok(())
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 5;
-                        }
-                        5 if wb.dialog_window.is_none() => {
-                            if wb.global_proxy != ProxySpec::None {
-                                return Err("cancel saved proxy".into());
-                            }
-                            wb.open_modal_window(ActiveModal::ProxySettings, cx);
-                            wb.draft_proxy_kind = ProxyKind::Socks5;
-                            wb.draft_proxy_host = "fixture.invalid".into();
-                            cx.notify();
-                            ticks = 0;
-                            phase = 6;
-                        }
-                        6 => {
-                            ticks += 1;
-                            if ticks < 10 {
-                                return Ok(false);
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |dlg, window, _| -> Result<(), String> {
-                                    let save = dlg
-                                        .preferences_save_bounds
-                                        .get()
-                                        .ok_or("save missing")?
-                                        .center();
-                                    mouse_command(window, save.x, save.y, &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 7;
-                        }
-                        7 if wb.dialog_window.is_none() => {
-                            if wb.global_proxy
-                                != (ProxySpec::Socks5 {
-                                    host: "fixture.invalid".into(),
-                                    port: 1080,
-                                })
+
+            update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                match *phase {
+                    0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
+                        wb.open_modal_window(ActiveModal::ProxySettings, cx);
+                        wb.draft_proxy_kind = ProxyKind::Socks5;
+                        wb.draft_proxy_host = "fixture.invalid".into();
+                        cx.notify();
+                        *phase = 1;
+                    }
+                    1 => {
+                        ticks += 1;
+                        if ticks == 2 {
+                            let found = std::process::Command::new("xdotool")
+                                .args(["search", "--onlyvisible", "--name", "^PROXY$"])
+                                .output()
+                                .map_err(|e| e.to_string())?;
+                            let windows =
+                                String::from_utf8(found.stdout).map_err(|e| e.to_string())?;
+                            let id = windows.lines().last().ok_or("proxy window not found")?;
+                            if !std::process::Command::new("xdotool")
+                                .args(["windowsize", "--sync", id, "486", "320"])
+                                .status()
+                                .map_err(|e| e.to_string())?
+                                .success()
                             {
-                                return Err("save did not apply proxy".into());
+                                return Err("could not resize proxy dialog".into());
                             }
-                            return Ok(true);
                         }
-                        _ => {}
+                        if ticks < 10 {
+                            return Ok(false);
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |dlg, window, _| -> Result<(), String> {
+                                let max = f32::from(dlg.scroll_handle.max_offset().y);
+                                if max < 10.0 {
+                                    return Err(format!("expected overflow, max={max}"));
+                                }
+                                let b = dlg.scroll_handle.bounds();
+                                let save = dlg
+                                    .preferences_save_bounds
+                                    .get()
+                                    .ok_or("save bounds missing")?;
+                                if save.origin.y < b.origin.y + b.size.height {
+                                    return Err("footer overlaps content".into());
+                                }
+                                footer = Some(save);
+                                mouse_command(
+                                    window,
+                                    b.center().x,
+                                    b.center().y,
+                                    &["click", "--repeat", "12", "5"],
+                                )?;
+                                Ok(())
+                            })
+                            .map_err(|e| e.to_string())??;
+                        *phase = 2;
                     }
-                    Ok(false)
-                });
-                match step {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
+                    2 => {
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |dlg, window, _| -> Result<(), String> {
+                                let max = f32::from(dlg.scroll_handle.max_offset().y);
+                                let offset = f32::from(dlg.scroll_handle.offset().y);
+                                if (offset + max).abs() > 2.0 {
+                                    return Err(format!(
+                                        "wheel did not reach bottom: {offset}/{max}"
+                                    ));
+                                }
+                                if Some(dlg.preferences_save_bounds.get().ok_or("save missing")?)
+                                    != footer
+                                {
+                                    return Err("footer moved when scrolling".into());
+                                }
+                                let b = dlg.scroll_handle.bounds();
+                                let geo = create_scrollbar_geometry(
+                                    f32::from(b.size.height),
+                                    max,
+                                    offset,
+                                );
+                                mouse_command(
+                                    window,
+                                    b.origin.x + b.size.width - px(7.0),
+                                    b.origin.y + px(geo.thumb_start + geo.thumb_size * 0.5),
+                                    &["mousedown", "1"],
+                                )?;
+                                Ok(())
+                            })
+                            .map_err(|e| e.to_string())??;
+                        *phase = 3;
                     }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(format!("phase {phase}: {e}"));
-                        break;
+                    3 => {
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |dlg, window, _| -> Result<(), String> {
+                                if dlg.settings_scroll_drag.is_none() {
+                                    return Err("thumb did not start dragging".into());
+                                }
+                                let b = dlg.scroll_handle.bounds();
+                                mouse_command(
+                                    window,
+                                    b.origin.x + b.size.width - px(7.0),
+                                    b.origin.y + px(2.0),
+                                    &[],
+                                )?;
+                                Ok(())
+                            })
+                            .map_err(|e| e.to_string())??;
+                        *phase = 4;
                     }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
+                    4 => {
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |dlg, window, _| -> Result<(), String> {
+                                let offset = f32::from(dlg.scroll_handle.offset().y);
+                                if offset.abs() > 3.0 {
+                                    return Err(format!("drag did not reach top: {offset}"));
+                                }
+                                if Some(dlg.preferences_save_bounds.get().ok_or("save missing")?)
+                                    != footer
+                                {
+                                    return Err("footer moved during drag".into());
+                                }
+                                let cancel = dlg
+                                    .preferences_cancel_bounds
+                                    .get()
+                                    .ok_or("cancel missing")?
+                                    .center();
+                                mouse_command(
+                                    window,
+                                    cancel.x,
+                                    cancel.y,
+                                    &["mouseup", "1", "click", "1"],
+                                )?;
+                                Ok(())
+                            })
+                            .map_err(|e| e.to_string())??;
+                        *phase = 5;
                     }
+                    5 if wb.dialog_window.is_none() => {
+                        if wb.global_proxy != ProxySpec::None {
+                            return Err("cancel saved proxy".into());
+                        }
+                        wb.open_modal_window(ActiveModal::ProxySettings, cx);
+                        wb.draft_proxy_kind = ProxyKind::Socks5;
+                        wb.draft_proxy_host = "fixture.invalid".into();
+                        cx.notify();
+                        ticks = 0;
+                        *phase = 6;
+                    }
+                    6 => {
+                        ticks += 1;
+                        if ticks < 10 {
+                            return Ok(false);
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |dlg, window, _| -> Result<(), String> {
+                                let save = dlg
+                                    .preferences_save_bounds
+                                    .get()
+                                    .ok_or("save missing")?
+                                    .center();
+                                mouse_command(window, save.x, save.y, &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        *phase = 7;
+                    }
+                    7 if wb.dialog_window.is_none() => {
+                        if wb.global_proxy
+                            != (ProxySpec::Socks5 {
+                                host: "fixture.invalid".into(),
+                                port: 1080,
+                            })
+                        {
+                            return Err("save did not apply proxy".into());
+                        }
+                        return Ok(true);
+                    }
+                    _ => {}
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|app| app.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("missing GUI result")
-        .expect("proxy scroll test failed");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("proxy scroll test failed");
 }
 
 fn mouse_command(window: &Window, x: Pixels, y: Pixels, action: &[&str]) -> Result<(), String> {
@@ -1866,159 +1742,132 @@ fn global_proxy_without_remember_saves_account_but_not_password() {
 fn global_proxy_empty_host_focus_and_no_proxy_clears_focus() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
-    let output = Arc::new(Mutex::new(None::<Result<(), String>>));
-    let result = output.clone();
-    crate::desktop_application().run(move |app| {
-        let handle = app
-            .open_window(
-                WindowOptions {
-                    show: true,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, false, cx)),
-            )
-            .unwrap();
-        app.spawn(async move |app| {
+    run_gui_phases(
+        200,
+        Duration::from_millis(100),
+        |_| {},
+        WindowOptions {
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, false, cx)),
+        (),
+        "proxy focus GUI timed out".to_owned(),
+        None,
+        move |_, app, handle| {
             let mut phase = 0;
             let mut wait = 0;
-            let mut outcome = Err("proxy focus GUI timed out".to_owned());
-            for _ in 0..200 {
-                app.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                let step = handle.update(app, |wb, _, cx| -> Result<bool, String> {
-                    match phase {
-                        0 => {
-                            wb.open_modal_window(ActiveModal::ProxySettings, cx);
-                            phase = 1;
-                        }
-                        1 => {
-                            wait += 1;
-                            // The dialog needs its first full paint before the
-                            // synthetic xdotool click can hit the kind dropdown.
-                            if wait < 25 {
-                                return Ok(false);
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |_, window, _| {
-                                    mouse_command(window, px(243.0), px(61.0), &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 2;
-                        }
-                        2 => {
-                            if wb.draft_proxy_kind != ProxyKind::Socks5 {
-                                return Err("SOCKS5 selection failed".into());
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |_, window, _| {
-                                    mouse_command(window, px(90.0), px(128.0), &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 3;
-                        }
-                        3 => {
-                            if wb.active_input != ActiveTextInput::NewSessionProxyHost {
-                                return Err(format!(
-                                    "empty host did not focus: input={:?} host={:?} kind={:?}",
-                                    wb.active_input, wb.draft_proxy_host, wb.draft_proxy_kind
-                                ));
-                            }
-                            // The caret blinks on a 530 ms tick; wait for an
-                            // "on" phase instead of sampling once.
-                            if !wb.input_caret_on {
-                                return Ok(false);
-                            }
-                            let status = std::process::Command::new("xdotool")
-                                .args(["type", "--clearmodifiers", "proxy.fixture"])
-                                .status()
-                                .map_err(|e| e.to_string())?;
-                            if !status.success() {
-                                return Err("typing failed".into());
-                            }
-                            phase = 4;
-                        }
-                        4 => {
-                            if wb.draft_proxy_host != "proxy.fixture" {
-                                return Err(format!("host input failed: {}", wb.draft_proxy_host));
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |_, window, _| {
-                                    mouse_command(window, px(90.0), px(61.0), &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 5;
-                        }
-                        5 => {
-                            if wb.draft_proxy_kind != ProxyKind::None
-                                || wb.active_input != ActiveTextInput::None
-                            {
-                                return Err("NO PROXY did not clear host focus".into());
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |_, window, _| {
-                                    mouse_command(window, px(90.0), px(128.0), &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 6;
-                        }
-                        6 => {
-                            if wb.active_input != ActiveTextInput::None
-                                || wb.draft_proxy_host != "proxy.fixture"
-                            {
-                                return Err("hidden host remained interactive".into());
-                            }
-                            let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
-                            dialog
-                                .update(cx, |_, window, _| {
-                                    mouse_command(window, px(243.0), px(61.0), &["click", "1"])
-                                })
-                                .map_err(|e| e.to_string())??;
-                            phase = 7;
-                        }
-                        7 => {
-                            if wb.draft_proxy_kind != ProxyKind::Socks5
-                                || wb.draft_proxy_host != "proxy.fixture"
-                            {
-                                return Err("switching modes lost the proxy draft".into());
-                            }
-                            return Ok(true);
-                        }
-                        _ => unreachable!(),
+
+            update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
+                match phase {
+                    0 => {
+                        wb.open_modal_window(ActiveModal::ProxySettings, cx);
+                        phase = 1;
                     }
-                    Ok(false)
-                });
-                match step {
-                    Ok(Ok(true)) => {
-                        outcome = Ok(());
-                        break;
+                    1 => {
+                        wait += 1;
+                        // The dialog needs its first full paint before the
+                        // synthetic xdotool click can hit the kind dropdown.
+                        if wait < 25 {
+                            return Ok(false);
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |_, window, _| {
+                                mouse_command(window, px(243.0), px(61.0), &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        phase = 2;
                     }
-                    Ok(Ok(false)) => {}
-                    Ok(Err(e)) => {
-                        outcome = Err(e);
-                        break;
+                    2 => {
+                        if wb.draft_proxy_kind != ProxyKind::Socks5 {
+                            return Err("SOCKS5 selection failed".into());
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |_, window, _| {
+                                mouse_command(window, px(90.0), px(128.0), &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        phase = 3;
                     }
-                    Err(e) => {
-                        outcome = Err(e.to_string());
-                        break;
+                    3 => {
+                        if wb.active_input != ActiveTextInput::NewSessionProxyHost {
+                            return Err(format!(
+                                "empty host did not focus: input={:?} host={:?} kind={:?}",
+                                wb.active_input, wb.draft_proxy_host, wb.draft_proxy_kind
+                            ));
+                        }
+                        // The caret blinks on a 530 ms tick; wait for an
+                        // "on" phase instead of sampling once.
+                        if !wb.input_caret_on {
+                            return Ok(false);
+                        }
+                        let status = std::process::Command::new("xdotool")
+                            .args(["type", "--clearmodifiers", "proxy.fixture"])
+                            .status()
+                            .map_err(|e| e.to_string())?;
+                        if !status.success() {
+                            return Err("typing failed".into());
+                        }
+                        phase = 4;
                     }
+                    4 => {
+                        if wb.draft_proxy_host != "proxy.fixture" {
+                            return Err(format!("host input failed: {}", wb.draft_proxy_host));
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |_, window, _| {
+                                mouse_command(window, px(90.0), px(61.0), &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        phase = 5;
+                    }
+                    5 => {
+                        if wb.draft_proxy_kind != ProxyKind::None
+                            || wb.active_input != ActiveTextInput::None
+                        {
+                            return Err("NO PROXY did not clear host focus".into());
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |_, window, _| {
+                                mouse_command(window, px(90.0), px(128.0), &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        phase = 6;
+                    }
+                    6 => {
+                        if wb.active_input != ActiveTextInput::None
+                            || wb.draft_proxy_host != "proxy.fixture"
+                        {
+                            return Err("hidden host remained interactive".into());
+                        }
+                        let (_, dialog) = wb.dialog_window.ok_or("dialog missing")?;
+                        dialog
+                            .update(cx, |_, window, _| {
+                                mouse_command(window, px(243.0), px(61.0), &["click", "1"])
+                            })
+                            .map_err(|e| e.to_string())??;
+                        phase = 7;
+                    }
+                    7 => {
+                        if wb.draft_proxy_kind != ProxyKind::Socks5
+                            || wb.draft_proxy_host != "proxy.fixture"
+                        {
+                            return Err("switching modes lost the proxy draft".into());
+                        }
+                        return Ok(true);
+                    }
+                    _ => unreachable!(),
                 }
-            }
-            *output.lock().unwrap() = Some(outcome);
-            app.update(|cx| cx.quit());
-        })
-        .detach();
-    });
-    result
-        .lock()
-        .unwrap()
-        .take()
-        .expect("GUI result")
-        .expect("proxy focus and mode switching");
+                Ok(false)
+            })
+        },
+        None,
+    )
+    .expect("proxy focus and mode switching");
 }
 
 #[test]

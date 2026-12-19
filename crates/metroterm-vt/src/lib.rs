@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use bitflags::bitflags;
 use metroterm_theme::ColorRgba;
+
 #[cfg(test)]
 use metroterm_theme::TerminalScheme;
 use thiserror::Error;
@@ -377,6 +378,36 @@ impl TerminalSnapshot {
         logical.max(1)
     }
 
+
+    /// Extracts selected text directly from the snapshot viewport rows (useful on the UI thread).
+    #[must_use]
+    pub fn extract_viewport_selection(&self, start: (u16, u16), end: (u16, u16)) -> String {
+        let ((c0, r0), (c1, r1)) = normalize_selection(start, end);
+        let mut out = String::new();
+        for r in r0..=r1 {
+            let Some(row) = self.rows.get(usize::from(r)) else {
+                break;
+            };
+            let from_col = if r == r0 { c0 } else { 0 };
+            let to_col = if r == r1 { c1 } else { self.size.cols };
+            for cell in row.cells.iter() {
+                if cell.is_wide_spacer {
+                    continue;
+                }
+                if cell.col >= from_col && cell.col <= to_col {
+                    if let Some(slice) = row.text.get(cell.byte_range.clone()) {
+                        out.push_str(slice);
+                    }
+                }
+            }
+            if r < r1 && !row.wrapped {
+                let trimmed = out.trim_end_matches(' ').len();
+                out.truncate(trimmed);
+                out.push('\n');
+            }
+        }
+        out.trim_end_matches(' ').to_owned()
+    }
     /// Searches visible rows for `query`, returning column spans for MetroTerm Find highlighting.
     #[must_use]
     pub fn find_matches(&self, query: &str, case_sensitive: bool) -> Vec<VtSearchMatch> {
@@ -432,35 +463,6 @@ impl TerminalSnapshot {
         matches
     }
 
-    /// Extracts selected text directly from the snapshot viewport rows (useful on the UI thread).
-    #[must_use]
-    pub fn extract_viewport_selection(&self, start: (u16, u16), end: (u16, u16)) -> String {
-        let ((c0, r0), (c1, r1)) = normalize_selection(start, end);
-        let mut out = String::new();
-        for r in r0..=r1 {
-            let Some(row) = self.rows.get(usize::from(r)) else {
-                break;
-            };
-            let from_col = if r == r0 { c0 } else { 0 };
-            let to_col = if r == r1 { c1 } else { self.size.cols };
-            for cell in row.cells.iter() {
-                if cell.is_wide_spacer {
-                    continue;
-                }
-                if cell.col >= from_col && cell.col <= to_col {
-                    if let Some(slice) = row.text.get(cell.byte_range.clone()) {
-                        out.push_str(slice);
-                    }
-                }
-            }
-            if r < r1 && !row.wrapped {
-                let trimmed = out.trim_end_matches(' ').len();
-                out.truncate(trimmed);
-                out.push('\n');
-            }
-        }
-        out.trim_end_matches(' ').to_owned()
-    }
 }
 
 /// Side effects emitted while `alacritty_terminal` processes a byte stream.
@@ -981,7 +983,7 @@ mod tests {
             &snap.images[0].pixels.bgra[..8],
             &[0, 0, 255, 255, 0, 255, 0, 255]
         );
-        let fx = emu.feed_bytes(b"\x1b_Ga=q,i=1,f=24,s=1,v=1;AAAA\x1b\\\x1b_Ga=T,i=2,t=f;L2V0Yy9wYXNzd2Q=\x1b\\\x1b_Ga=q,i=3,f=24,s=1,v=1;AAAA\x1b\\");
+        let fx = emu.feed_bytes(b"\x1b_Ga=q,i=1,f=24,s=1,v=1;AAAA\x1b\\\x1b_Ga=T,i=2,t=s;L2V0Yy9wYXNzd2Q=\x1b\\\x1b_Ga=q,i=3,f=24,s=1,v=1;AAAA\x1b\\");
         let reply = String::from_utf8(fx.pty_replies).unwrap();
         let one = reply.find("i=1;OK").unwrap();
         let two = reply.find("i=2;EACCES").unwrap();
@@ -1068,13 +1070,34 @@ mod tests {
 
     #[test]
     fn chafa_kitty_transcript_renders() {
-        // Real `chafa -f kitty` output captured through a pseudo-tty: a
-        // chunked a=T,f=32 transmit with no explicit image id.
-        let data = std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/chafa-kitty.bin"
-        ))
-        .expect("chafa transcript fixture");
+        // `chafa -f kitty` emits a chunked a=T,f=32 transmit with no explicit
+        // image id (the original pseudo-tty capture lived in
+        // fixtures/chafa-kitty.bin, which was never committed). Rebuild the
+        // same transcript shape in code: raw RGBA payload split into chunks,
+        // each chunk base64-encoded independently with its own `=` padding.
+        use base64::Engine;
+        let mut raw = Vec::with_capacity(64 * 64 * 4);
+        for i in 0..64 * 64 {
+            raw.extend_from_slice(&[(i % 256) as u8, 64, 128, 255]);
+        }
+        let mut data = Vec::new();
+        let chunk_raw = 5400; // divisible by 3 so middle chunks need no padding
+        for (i, part) in raw.chunks(chunk_raw).enumerate() {
+            let more = i + 1 < raw.chunks(chunk_raw).len();
+            let header = if i == 0 {
+                "a=T,f=32,s=64,v=64,c=8,r=8,m=1"
+            } else if more {
+                "m=1"
+            } else {
+                "m=0"
+            };
+            let b64 = base64::engine::general_purpose::STANDARD.encode(part);
+            data.extend_from_slice(b"\x1b_G");
+            data.extend_from_slice(header.as_bytes());
+            data.extend_from_slice(b";");
+            data.extend_from_slice(b64.as_bytes());
+            data.extend_from_slice(b"\x1b\\");
+        }
         let mut emu = test_emu();
         let effects = emu.feed_bytes(&data);
         let snap = emu.snapshot(true).unwrap();
@@ -1084,6 +1107,38 @@ mod tests {
             String::from_utf8_lossy(&effects.pty_replies)
         );
         assert!(snap.images[0].pixels.bgra.len() >= 4 * 64 * 64);
+    }
+
+    #[test]
+    fn chafa_kitty_padded_chunks_with_noncanonical_bits_render() {
+        // Real `chafa -f kitty` output pads every chunk as an independent
+        // base64, and the final symbol may keep non-zero padding bits (`+fP=`
+        // decodes to f9 f3; kitty and Python accept it). The strict STANDARD
+        // decoder used to reject such chunks and drop the whole image.
+        let mut data = Vec::new();
+        for (header, payload) in [
+            ("a=T,i=9,f=24,s=2,v=1,c=1,r=1,m=1", "AQIDBA=="),
+            ("m=0", "+fP="),
+        ] {
+            data.extend_from_slice(b"\x1b_G");
+            data.extend_from_slice(header.as_bytes());
+            data.push(b';');
+            data.extend_from_slice(payload.as_bytes());
+            data.extend_from_slice(b"\x1b\\");
+        }
+        let mut emu = test_emu();
+        let effects = emu.feed_bytes(&data);
+        let snap = emu.snapshot(true).unwrap();
+        assert!(
+            !snap.images.is_empty(),
+            "chafa image missing; replies={:?}",
+            String::from_utf8_lossy(&effects.pty_replies)
+        );
+        // rgba (1,2,3,255)(4,f9,f3,255) stored channel-swapped as bgra.
+        assert_eq!(
+            &snap.images[0].pixels.bgra[..],
+            &[3, 2, 1, 255, 0xf3, 0xf9, 4, 255]
+        );
     }
 
     #[test]
@@ -1131,12 +1186,20 @@ mod tests {
     }
 
     #[test]
-    fn kitty_rejects_file_medium_and_compression_bombs() {
+    fn kitty_rejects_shared_memory_and_compression_bombs() {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use std::io::Write;
         let mut emu = test_emu();
-        let reply = emu.feed_bytes(b"\x1b_Ga=T,i=3,t=f,f=100;L2V0Yy9wYXNzd2Q=\x1b\\");
+        // Shared memory (`t=s`) stays refused, as does temporary files (`t=t`).
+        let reply = emu.feed_bytes(b"\x1b_Ga=T,i=3,t=s,f=100;L2V0Yy9wYXNzd2Q=\x1b\\");
         assert!(String::from_utf8_lossy(&reply.pty_replies).contains("EACCES"));
+        assert!(emu.snapshot(true).unwrap().images.is_empty());
+        // A file transfer (`t=f`) is allowed, but a missing path fails cleanly.
+        let missing = STANDARD.encode(b"/no/such-metroterm-kitty-file.png");
+        let reply = emu.feed_bytes(
+            format!("\x1b_Ga=T,i=4,t=f,f=100;{missing}\x1b\\").as_bytes(),
+        );
+        assert!(String::from_utf8_lossy(&reply.pty_replies).contains("EBADF"));
         assert!(emu.snapshot(true).unwrap().images.is_empty());
         let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
         encoder.write_all(&vec![0; 16 * 1024 * 1024 + 1]).unwrap();
@@ -1960,5 +2023,137 @@ mod tests {
         assert_eq!(snap.prompt.exit_code, Some(0));
         assert!(snap.prompt.prompt_start.is_some());
         assert!(snap.prompt.command_start.is_some());
+    }
+
+    #[test]
+    fn kitty_file_transfer_and_unicode_placeholders_render() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        // A 2x2 raw RGBA image written to a real file, then referenced with the
+        // `t=f` (file) medium that cc-dsh-like uses.
+        let pixels = [
+            255u8, 0, 0, 255, // (0,0) red
+            0, 255, 0, 255, // (1,0) green
+            0, 0, 255, 255, // (0,1) blue
+            255, 255, 0, 255, // (1,1) yellow
+        ];
+        let path = std::env::temp_dir().join(format!(
+            "metroterm-kitty-ft-{}-{:?}.bin",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::write(&path, pixels).expect("write fixture image");
+        let encoded = STANDARD.encode(path.to_string_lossy().as_bytes());
+
+        let mut emu = test_emu();
+        let transmit =
+            format!("\x1b_Ga=T,U=1,q=2,f=32,t=f,i=42,s=2,v=2,c=2,r=2;{encoded}\x1b\\");
+        emu.feed_bytes(transmit.as_bytes());
+        assert!(
+            emu.snapshot(true).unwrap().images.is_empty(),
+            "a virtual placement must not draw until placeholders appear"
+        );
+
+        // Two rows of two U+10EEEE cells; foreground truecolor #00002a encodes
+        // image id 42 in its low 24 bits; combining diacritics give row/column.
+        let diacritic = |index: usize| ['\u{0305}', '\u{030d}', '\u{030e}'][index];
+        let mut cells = String::from("\x1b[38;2;0;0;42m");
+        for row in 0..2 {
+            for col in 0..2 {
+                cells.push_str(&format!(
+                    "\x1b[{};{}H\u{10EEEE}{}{}",
+                    row + 1,
+                    col + 1,
+                    diacritic(row),
+                    diacritic(col)
+                ));
+            }
+        }
+        emu.feed_bytes(cells.as_bytes());
+        let snapshot = emu.snapshot(true).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(
+            snapshot.images.len(),
+            4,
+            "each placeholder cell paints one image crop"
+        );
+        for image in snapshot.images.iter() {
+            assert_eq!(
+                image.pixel_width, 8,
+                "a crop spans exactly one cell's width"
+            );
+            assert!(image.pixel_height >= 1 && image.source_width >= 1 && image.source_height >= 1);
+        }
+        let top_left = snapshot
+            .images
+            .iter()
+            .find(|i| i.viewport_col == 0 && i.viewport_row == 0)
+            .expect("top-left crop");
+        assert_eq!((top_left.source_x, top_left.source_y), (0, 0));
+        let bottom_right = snapshot
+            .images
+            .iter()
+            .find(|i| i.viewport_col == 1 && i.viewport_row == 1)
+            .expect("bottom-right crop");
+        assert!(
+            bottom_right.source_x >= 1 && bottom_right.source_y >= 1,
+            "bottom-right cell samples the bottom-right slice"
+        );
+
+        // The placeholder text must not leak as a tofu glyph: it renders blank.
+        assert!(!snapshot.rows[0].text.contains('\u{10EEEE}'));
+    }
+
+    #[test]
+    fn kitty_file_png_unicode_placeholders_match_engine_transcript() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+
+        // Mirror the command Claude Code's cc-dsh-like portrait emits:
+        // a=T,U=1,q=1,f=100,t=f,i=<id>,c=<cols>,r=<rows> with a base64 file path.
+        let image = image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]));
+        let path = std::env::temp_dir().join(format!(
+            "metroterm-kitty-png-{}-{:?}.png",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        image::DynamicImage::ImageRgba8(image)
+            .save(&path)
+            .expect("save png fixture");
+        let encoded = STANDARD.encode(path.to_string_lossy().as_bytes());
+        let id: u32 = 16_248_172; // 0xf7ed6c -> truecolor (247, 237, 108)
+        let mut emu = test_emu();
+        let transmit = format!(
+            "\x1b_Ga=T,U=1,q=1,f=100,t=f,i={id},c=2,r=1;{encoded}\x1b\\"
+        );
+        emu.feed_bytes(transmit.as_bytes());
+
+        // Two placeholder cells with foreground (247,237,108) = id low 24 bits.
+        let mut cells = String::from("\x1b[38;2;247;237;108m\x1b[1;1H");
+        cells.push_str("\u{10EEEE}\u{0305}\u{0305}"); // row 0, col 0
+        cells.push_str("\u{10EEEE}\u{0305}\u{030d}"); // row 0, col 1
+        emu.feed_bytes(cells.as_bytes());
+        let snapshot = emu.snapshot(true).unwrap();
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(snapshot.images.len(), 2, "two placeholder cells -> two crops");
+        for crop in snapshot.images.iter() {
+            assert_eq!(crop.pixels.width, 4);
+            assert_eq!(crop.pixels.height, 2);
+            assert_eq!(crop.source_height, 2);
+            assert_eq!(crop.source_width, 2);
+        }
+        let left = snapshot
+            .images
+            .iter()
+            .find(|i| i.viewport_col == 0)
+            .expect("left crop");
+        let right = snapshot
+            .images
+            .iter()
+            .find(|i| i.viewport_col == 1)
+            .expect("right crop");
+        assert_eq!(left.source_x, 0);
+        assert_eq!(right.source_x, 2);
     }
 }

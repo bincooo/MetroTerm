@@ -214,10 +214,6 @@ impl FilerEntry {
         modified_label_from_epoch(self.modified_epoch_secs)
     }
 
-    #[must_use]
-    pub fn formatted_modified(&self) -> String {
-        self.modified_label()
-    }
 
     /// Exact Chinese file type label matching `MetroTerm/src/components/filer/listing.ts` + `src/i18n/zh.json`.
     #[must_use]
@@ -480,7 +476,17 @@ impl FilerState {
                 self.selection_anchor = self.selected_path.clone();
             }
         } else {
+            // Plain click toggles the sole selection: clicking the already
+            // selected row again clears it instead of re-selecting.
+            let was_sole_selection = self.selected_paths.len() == 1
+                && self.selected_paths.contains(path)
+                && self.selected_path.as_deref() == Some(path);
             self.selected_paths.clear();
+            if was_sole_selection {
+                self.selected_path = None;
+                self.selection_anchor = None;
+                return;
+            }
             self.selected_paths.insert(path.to_owned());
             self.selected_path = Some(path.to_owned());
             self.selection_anchor = Some(path.to_owned());
@@ -667,60 +673,8 @@ impl FilerState {
             .collect()
     }
 
-    /// Breadcrumb path segments for clickable top path bar (`Filer.tsx`).
-    #[must_use]
-    pub fn breadcrumbs(&self) -> Vec<(String, PathBuf)> {
-        let mut out = Vec::new();
-        let mut acc = PathBuf::new();
-        for comp in self.current_dir.components() {
-            acc.push(comp);
-            let label = comp.as_os_str().to_string_lossy().to_string();
-            out.push((
-                if label.is_empty() { "/".into() } else { label },
-                acc.clone(),
-            ));
-        }
-        out
-    }
 
-    /// Footer summary matching `MetroTerm/src/components/filer/Filer.tsx`.
-    #[must_use]
-    pub fn footer_summary_zh(&self) -> String {
-        self.summary_footer_zh()
-    }
 
-    #[must_use]
-    pub fn summary_footer_zh(&self) -> String {
-        let visible = self.visible_entries();
-        if self.selected_paths.len() > 1 {
-            return format!("已选择 {} 项", self.selected_paths.len());
-        }
-        if let Some(sel_path) = &self.selected_path
-            && let Some(sel) = visible.iter().find(|e| &e.path == sel_path)
-        {
-            let detail = if sel.is_dir_target {
-                sel.file_type_zh()
-            } else {
-                format_bytes(sel.size_bytes)
-            };
-            return format!("{}  ·  {}", sel.name, detail);
-        }
-
-        let total_file_bytes: u64 = visible
-            .iter()
-            .filter(|e| !e.is_dir_target)
-            .map(|e| e.size_bytes)
-            .sum();
-        let hidden_count = self.entries.iter().filter(|e| e.hidden).count();
-        let mut parts = vec![format!("{} 项", visible.len())];
-        if total_file_bytes > 0 {
-            parts.push(format_bytes(total_file_bytes));
-        }
-        if !self.show_hidden && hidden_count > 0 {
-            parts.push(format!("· {hidden_count} 个隐藏"));
-        }
-        parts.join("  ")
-    }
 
     pub fn sort_entries(&mut self) {
         let asc = self.sort_ascending;

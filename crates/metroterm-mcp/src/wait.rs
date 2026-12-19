@@ -17,7 +17,7 @@ enum Matcher {
     Literal(String),
     Regex(Regex),
 }
-pub(crate) struct WaitQuery {
+pub struct WaitQuery {
     terminal: String,
     matcher: Matcher,
     recent_lines: Option<usize>,
@@ -202,7 +202,7 @@ impl WaitQuery {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WaitError {
+pub enum WaitError {
     Unavailable,
     SessionChanged,
     TimedOut,

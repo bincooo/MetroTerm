@@ -214,7 +214,7 @@ fn parse_bytes(kind: ShellKind, bytes: &[u8]) -> Vec<Raw> {
 }
 
 /// zsh's `unmetafy`: a Meta byte is dropped and the byte after it xor'ed back.
-pub(crate) fn unmetafy(bytes: &[u8]) -> Vec<u8> {
+pub fn unmetafy(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut iter = bytes.iter().copied();
     while let Some(byte) = iter.next() {
@@ -232,7 +232,7 @@ pub(crate) fn unmetafy(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Whether the bytes look like zsh extended history (`: <start>:<elapsed>;cmd`).
-pub(crate) fn is_zsh_extended(bytes: &[u8]) -> bool {
+pub fn is_zsh_extended(bytes: &[u8]) -> bool {
     bytes
         .split(|&byte| byte == b'\n')
         .any(|line| line.starts_with(b": ") && line.contains(&b';'))
@@ -252,7 +252,7 @@ fn parse_zsh_extended_line(line: &str) -> Option<(u64, &str)> {
 }
 
 /// Parse bash history: `#<epoch>` lines timestamp the following command.
-pub(crate) fn parse_bash(content: &str) -> Vec<Raw> {
+pub fn parse_bash(content: &str) -> Vec<Raw> {
     let mut out = Vec::new();
     let mut pending_ts: Option<u64> = None;
     for raw in content.split('\n') {
@@ -279,7 +279,7 @@ pub(crate) fn parse_bash(content: &str) -> Vec<Raw> {
 /// by the loader). Extended entries carry `: <start>:<elapsed>;cmd`; entries
 /// whose command contains a newline (backslash continuations joined) are
 /// skipped so every history item stays single-line.
-pub(crate) fn parse_zsh(content: &str) -> Vec<Raw> {
+pub fn parse_zsh(content: &str) -> Vec<Raw> {
     let mut out = Vec::new();
     if !is_zsh_extended(content.as_bytes()) {
         for raw in content.split('\n') {
@@ -322,7 +322,7 @@ pub(crate) fn parse_zsh(content: &str) -> Vec<Raw> {
 /// Parse fish history (`fish_history`). It looks like YAML but is read the way
 /// fish writes it: a record starts at `- cmd:` in column 0, keys are indented
 /// beneath it. Multiline commands (unescaped newline present) are skipped.
-pub(crate) fn parse_fish(content: &str) -> Vec<Raw> {
+pub fn parse_fish(content: &str) -> Vec<Raw> {
     let mut out = Vec::new();
     let mut pending: Option<Raw> = None;
     let mut skip = false;

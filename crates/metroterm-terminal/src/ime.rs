@@ -1,23 +1,9 @@
 //! Native IME adapter for terminal input and the terminal's find field.
 use super::*;
-use gpui::{ElementInputHandler, EntityInputHandler, UTF16Selection};
+use gpui::{EntityInputHandler, UTF16Selection};
 use std::ops::Range;
 
-pub(super) fn anchor(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoElement {
-    canvas(
-        |bounds, _, _| bounds,
-        move |_, bounds, window, cx| {
-            window.handle_input(&focus, ElementInputHandler::new(bounds, view.clone()), cx);
-            if focus.is_focused(window) {
-                window.invalidate_character_coordinates();
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
+pub(super) use metroterm_ui::create_ime_anchor as anchor;
 
 impl EntityInputHandler for TerminalView {
     fn text_for_range(

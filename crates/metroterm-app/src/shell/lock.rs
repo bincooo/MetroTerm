@@ -463,43 +463,9 @@ impl Workbench {
                 el.child(self.render_window_chrome(window, cx))
             })
             .child(self.render_lock_screen(view, window, cx))
-            .when(
-                matches!(self.window_dialog, Some(WindowDialog::Exit))
-                    && !self.native_confirmation_open,
-                |el| el.child(self.render_window_dialog(WindowDialog::Exit, cx)),
-            )
-            .when(
-                !self.native_decorations_active
-                    && !window.is_maximized()
-                    && !window.is_fullscreen(),
-                |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .border_1()
-                            .border_color(to_hsla(ui.window_border)),
-                    )
-                },
-            );
-        div()
-            .size_full()
-            .bg(gpui::transparent_black())
-            .pl(px(left))
-            .pr(px(right))
-            .pt(px(top))
-            .pb(px(bottom))
-            .child(
-                div()
-                    .size_full()
-                    .when(left + right + top + bottom > 0.0, |el| {
-                        el.shadow(Self::window_shadows(ui))
-                    })
-                    .child(content),
-            )
+            .children(self.exit_dialog_overlay(cx))
+            .children(self.window_border_overlay(window));
+        Self::window_inset_panel(content, left, right, top, bottom, ui)
             // Resize handles sit on the window root so the transparent shadow
             // margin is part of the drag target, not just the panel edge.
             .children(self.render_client_window_resize_handles(window, false))

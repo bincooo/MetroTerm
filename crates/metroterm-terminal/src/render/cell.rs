@@ -244,6 +244,13 @@ fn snapshot_cell(cell: &Cell, palette: &[Rgb; 256], colors: &PaintColors) -> Ren
     if flags.contains(Flags::DIM) {
         rc.fg = dim_fg(rc.fg, bgc, colors.legible_dim);
     }
+    // Kitty Unicode placeholder (U+10EEEE): the portrait is painted from the
+    // image layer, so draw a blank here rather than a tofu box plus its row/
+    // column diacritics (which would otherwise grid the image in raw foreground).
+    if cell.c == '\u{10EEEE}' {
+        rc.c = ' ';
+        rc.marks = None;
+    }
     mark_osc8(&mut rc, cell);
     rc
 }
@@ -606,5 +613,35 @@ mod tests {
         assert!(!buf[0].spacer);
         assert!(buf[1].spacer);
         assert_eq!(buf[1].c, '\0');
+    }
+
+    #[test]
+    fn unicode_placeholder_cells_render_blank_without_tofu() {
+        let mut emu = emu(10, 1);
+        emu.feed_bytes(
+            "\x1b[38;2;247;237;108m\u{10EEEE}\u{0305}\u{0305}AB".as_bytes(),
+        );
+        let term = emu.term_handle();
+        let colors = dark_colors();
+        let mut buf = Vec::new();
+        build_grid(
+            &term,
+            &colors.palette,
+            &colors,
+            1,
+            10,
+            &[],
+            None,
+            &mut buf,
+            true,
+        )
+        .unwrap();
+        assert_eq!(buf[0].c, ' ', "placeholder must not draw a tofu glyph");
+        assert!(
+            buf[0].marks.is_none(),
+            "row/column diacritics must not be drawn"
+        );
+        assert_eq!(buf[1].c, 'A');
+        assert_eq!(buf[2].c, 'B');
     }
 }

@@ -2855,8 +2855,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bbfee2ae183cf4bf5b1ee3a73f2b8fd726f0b78861b0c950308f6e9d0a33f2c"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3379,6 +3377,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
+ "rgb",
  "tiff",
  "zune-core",
  "zune-jpeg",
@@ -3943,6 +3942,7 @@ dependencies = [
  "dirs 6.0.0",
  "gpui-pre",
  "gpui-pre-platform",
+ "image",
  "libc",
  "log",
  "metroterm-filer",
@@ -4125,8 +4125,10 @@ dependencies = [
 name = "metroterm-workspace"
 version = "0.0.1"
 dependencies = [
+ "metroterm-i18n",
  "metroterm-theme",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

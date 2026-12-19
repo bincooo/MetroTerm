@@ -7,10 +7,12 @@
 //!    segments mixed runs by cell stride (`1` vs `2` columns) so every `shape_line` call receives
 //!    an exact `Some(stride * cell_w)`.
 //! 2. **Bundled true-monospace font family + strict non-proportional fallback stack**:
-//!    Embeds 4 styles (`Regular`, `Bold`, `Oblique`, `BoldOblique`) of `DejaVu Sans Mono` via
-//!    `TextSystem::add_fonts`, places bundled Latin monospace ahead of all CJK/symbol fallbacks,
-//!    and blocks proportional CJK/UI fonts (`Noto Sans CJK SC`, `WenQuanYi Zen Hei`, etc.) from
-//!    polluting 1-column symbol metrics.
+//!    Embeds 4 styles (`Regular`, `Bold`, `Oblique`, `BoldOblique`) of `DejaVu Sans Mono` and
+//!    `RobotoMono Nerd Font Mono` via `TextSystem::add_fonts`, places bundled Latin monospace
+//!    ahead of all CJK/symbol fallbacks, and blocks proportional CJK/UI fonts
+//!    (`Noto Sans CJK SC`, `WenQuanYi Zen Hei`, etc.) from polluting 1-column symbol metrics.
+//!    The bundled Nerd Font guarantees Nerd Font / Private Use Area icons render even when
+//!    the host has no Nerd Font installed.
 //! 3. **Cross-font baseline compensation (`aligned_run_position_y`) & device-pixel row snapping**:
 //!    Derives `cell_h` from natural `(primary_ascent + primary_descent) * line_height_ratio`
 //!    snapped to physical device pixels (`scale_factor`), and cancels per-run fallback ascent/descent
@@ -34,11 +36,15 @@ use crate::box_drawing;
 /// Embedded 4-style true monospace font family guaranteed to be present on every host.
 pub const BUNDLED_TERMINAL_FONT_FAMILY: &str = "DejaVu Sans Mono";
 
+/// Embedded Nerd Font fallback face, so Private Use Area icon code points (Claude,
+/// Font Awesome, Octicons, Codicons, Material Design, Powerline, …) render even when
+/// the host has no Nerd Font installed. It carries Latin glyphs as well: GPUI only
+/// accepts faces with an `m` glyph into a fallback chain.
+pub const BUNDLED_NERD_FONT_FAMILY: &str = "RobotoMono Nerd Font Mono";
+
 /// Default natural `(ascent + |descent|)` line-height multiplier for terminal rows.
 pub const DEFAULT_TERMINAL_LINE_HEIGHT_MULTIPLIER: f32 = 1.18;
 
-/// Default character-spacing multiplier (`1.0` = exact primary `'m'` advance).
-pub const DEFAULT_TERMINAL_CHARACTER_SPACING: f32 = 1.0;
 
 /// Default terminal ligature policy (`false` = strict 1-glyph-per-cell grid).
 pub const DEFAULT_TERMINAL_FONT_LIGATURES: bool = false;
@@ -51,6 +57,8 @@ const DEJAVU_MONO_OBLIQUE: &[u8] =
     include_bytes!("../assets/fonts/dejavu-sans-mono/DejaVuSansMono-Oblique.ttf");
 const DEJAVU_MONO_BOLD_OBLIQUE: &[u8] =
     include_bytes!("../assets/fonts/dejavu-sans-mono/DejaVuSansMono-BoldOblique.ttf");
+const ROBOTO_MONO_NERD_FONT: &[u8] =
+    include_bytes!("../assets/fonts/roboto-mono-nerd-font-mono/RobotoMonoNerdFontMono-Regular.ttf");
 
 const PREFERRED_LATIN_MONO_FAMILIES: &[&str] = &[
     "Maple Mono",
@@ -118,6 +126,7 @@ pub fn register_bundled_terminal_fonts(cx: &App) {
             Cow::Borrowed(DEJAVU_MONO_BOLD),
             Cow::Borrowed(DEJAVU_MONO_OBLIQUE),
             Cow::Borrowed(DEJAVU_MONO_BOLD_OBLIQUE),
+            Cow::Borrowed(ROBOTO_MONO_NERD_FONT),
         ];
         if let Err(err) = cx.text_system().add_fonts(faces) {
             eprintln!("Failed to register bundled DejaVu Sans Mono fonts: {err:#}");
@@ -194,6 +203,9 @@ pub fn build_terminal_fallback_list(installed: &[String], primary: &str) -> Vec<
 
     // Always anchor bundled Latin monospace first (unless it is already `primary`)
     push_unique_fallback(&mut fb, primary, BUNDLED_TERMINAL_FONT_FAMILY);
+    // Bundled Nerd Font follows so PUA icon code points resolve on hosts without
+    // any Nerd Font installed.
+    push_unique_fallback(&mut fb, primary, BUNDLED_NERD_FONT_FAMILY);
 
     for &cand in CURATED_MONOSPACE_FALLBACKS {
         if let Some(found) = installed.iter().find(|n| n.eq_ignore_ascii_case(cand)) {
@@ -250,6 +262,8 @@ pub fn enumerate_terminal_fonts(window: &Window) -> Vec<String> {
     let mut families: Vec<String> = installed
         .into_iter()
         .filter(|name| !is_proportional_font_name(name))
+        // The bundled Nerd Font is a fallback face, not a terminal primary choice.
+        .filter(|name| !name.trim().eq_ignore_ascii_case(BUNDLED_NERD_FONT_FAMILY))
         .map(|name| {
             // Prefer the display name; fall back to the raw family string.
             name.trim().to_owned()
@@ -672,6 +686,105 @@ mod tests {
     }
 
     #[test]
+    fn bundled_nerd_font_is_not_offered_as_a_terminal_primary() {
+        // The bundled Nerd Font is registered as a fallback; it has only one Regular
+        // face, so it is not offered as a terminal primary.
+        let fb = build_terminal_fallback_list(&[], BUNDLED_TERMINAL_FONT_FAMILY);
+        assert!(
+            !fb.iter().any(|f| f == BUNDLED_TERMINAL_FONT_FAMILY),
+            "primary must not repeat in its own fallbacks: {fb:?}"
+        );
+        assert!(fb.iter().any(|f| f == BUNDLED_NERD_FONT_FAMILY));
+        // When the bundled Nerd Font itself is the primary, it must not repeat as a fallback.
+        let fb = build_terminal_fallback_list(&[], BUNDLED_NERD_FONT_FAMILY);
+        assert!(!fb.iter().any(|f| f == BUNDLED_NERD_FONT_FAMILY));
+    }
+
+    #[test]
+    fn bundled_nerd_face_embeds_icon_glyphs() {
+        // Claude (cod_claude U+EC82), Octicons diff (U+F440), Font Awesome folder,
+        // bookmark and database: the cc-band-pro icons and their neighbours.
+        for cp in [0xEC82_u32, 0xF440, 0xF07B, 0xF02E, 0xF1C0, 0xE0B0, 0xE0B6] {
+            assert!(
+                ttf_has_codepoint(ROBOTO_MONO_NERD_FONT, cp),
+                "bundled RobotoMono Nerd Font Mono lacks U+{cp:04X}"
+            );
+        }
+    }
+
+    /// Minimal cmap lookup (format 4 and 12 subtables) so the bundled Nerd Font's
+    /// icon coverage is tested without a shaping dependency.
+    fn ttf_has_codepoint(data: &[u8], cp: u32) -> bool {
+        let be_u16 = |at: usize| u16::from_be_bytes([data[at], data[at + 1]]);
+        let be_u32 = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        let num_tables = usize::from(be_u16(4));
+        let mut cmap = None;
+        for i in 0..num_tables {
+            let rec = 12 + 16 * i;
+            if &data[rec..rec + 4] == b"cmap" {
+                cmap = Some(usize::try_from(be_u32(rec + 8)).unwrap());
+                break;
+            }
+        }
+        let Some(cmap) = cmap else {
+            return false;
+        };
+        let subtables = usize::from(be_u16(cmap + 2));
+        for i in 0..subtables {
+            let rec = cmap + 4 + 8 * i;
+            let sub = cmap + usize::try_from(be_u32(rec + 4)).unwrap();
+            match be_u16(sub) {
+                12 => {
+                    let groups = usize::try_from(be_u32(sub + 12)).unwrap();
+                    for g in 0..groups {
+                        let group = sub + 16 + 12 * g;
+                        let (start, end, glyph) =
+                            (be_u32(group), be_u32(group + 4), be_u32(group + 8));
+                        if start <= cp && cp <= end && glyph != 0 {
+                            return true;
+                        }
+                    }
+                }
+                4 => {
+                    let segs = usize::from(be_u16(sub + 6)) / 2;
+                    let ends = sub + 14;
+                    let starts = ends + 2 * segs;
+                    let deltas = starts + 2 * segs;
+                    let offsets = deltas + 2 * segs;
+                    for k in 0..segs {
+                        let (start, end) =
+                            (u32::from(be_u16(starts + 2 * k)), u32::from(be_u16(ends + 2 * k)));
+                        if !(start..=end).contains(&cp) {
+                            continue;
+                        }
+                        let delta = i16::from_be_bytes([
+                            data[deltas + 2 * k],
+                            data[deltas + 2 * k + 1],
+                        ]);
+                        let range_offset = be_u16(offsets + 2 * k);
+                        let glyph = if range_offset == 0 {
+                            (cp as i32 + i32::from(delta)) as u16
+                        } else {
+                            let at = offsets + 2 * k + usize::from(range_offset) + 2 * (cp - start) as usize;
+                            let gid = be_u16(at);
+                            if gid == 0 {
+                                0
+                            } else {
+                                (i32::from(gid) + i32::from(delta)) as u16
+                            }
+                        };
+                        if glyph != 0 {
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    #[test]
     fn fallback_list_anchors_bundled_mono_first_and_rejects_proportional_cjk() {
         let installed = vec![
             "Noto Sans CJK SC".to_owned(),
@@ -686,6 +799,12 @@ mod tests {
         assert_eq!(
             fb.first().map(String::as_str),
             Some(BUNDLED_TERMINAL_FONT_FAMILY)
+        );
+        // Bundled Nerd Font symbols sit right behind the bundled Latin mono so
+        // icon code points render on hosts without any Nerd Font installed.
+        assert_eq!(
+            fb.get(1).map(String::as_str),
+            Some(BUNDLED_NERD_FONT_FAMILY)
         );
         assert!(fb.iter().any(|f| f == "Noto Sans Mono CJK SC"));
         assert!(fb.iter().any(|f| f == "Noto Color Emoji"));

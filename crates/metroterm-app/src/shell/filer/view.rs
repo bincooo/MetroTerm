@@ -869,75 +869,47 @@ impl Workbench {
                                                     .h_full()
                                                     .flex_shrink_0()
                                                     .child(
-                                                        with_metro_tooltip(
-                                                            div()
-                                                                .id(("filer-th", col_idx))
-                                                                .size_full()
-                                                                .pr(px(2.0))
-                                                                .overflow_hidden()
-                                                                .flex()
-                                                                .items_center()
-                                                                .when(right_align, |e| e.justify_end())
-                                                                .when(!right_align, |e| e.justify_between())
-                                                                .gap(px(4.0))
-                                                                .hover(|s| s.text_color(to_hsla(ui.ink)))
-                                                                .cursor_pointer()
-                                                                .on_click(cx.listener(
-                                                                    move |this, _, _, cx| {
-                                                                        this.apply_filer_action(
-                                                                            FilerAction::Sort(col),
-                                                                            cx,
-                                                                        );
-                                                                        cx.notify();
-                                                                    },
-                                                                ))
-                                                                .child(
-                                                                    div()
-                                                                        .overflow_hidden()
-                                                                        .whitespace_nowrap()
-                                                                        .text_size(px(m.ui_font_size))
-                                                                        .text_color(if is_sorted {
-                                                                            to_hsla(ui.ink)
-                                                                        } else {
-                                                                            to_hsla(ui.filer_head_ink)
-                                                                        })
-                                                                        .child(tr_legacy(col.label_zh())),
-                                                                )
-                                                                .when(is_sorted, |e| {
-                                                                    e.child(
-                                                                        div()
-                                                                            .flex_shrink_0()
-                                                                            .flex()
-                                                                            .items_center()
-                                                                            .child(create_icon(
-                                                                                if sort_asc {
-                                                                                    IconName::ChevronUp
-                                                                                } else {
-                                                                                    IconName::ChevronDown
-                                                                                },
-                                                                                12.0,
-                                                                                to_hsla(ui.filer_head_ink)
-                                                                                    .opacity(0.68),
-                                                                            )),
-                                                                    )
-                                                                }),
-                                                            tr("Sort by {column}")
-                                                                .replace("{column}", filer_column_label(col)),
-                                                            ui,
-                                                        ),
+                                                        {
+                                    let column = {
+                                        let c = metroterm_ui::MetroTableColumn::fixed(
+                                            tr_legacy(col.label_zh()),
+                                            col_w,
+                                        )
+                                        .sortable();
+                                        let c = if right_align { c.right_aligned() } else { c };
+                                        let c = if is_sorted {
+                                            c.sorted(sort_asc)
+                                        } else {
+                                            c
+                                        };
+                                        c.tooltip(
+                                            tr("Sort by {column}")
+                                                .replace("{column}", filer_column_label(col)),
+                                        )
+                                    };
+                                    metroterm_ui::create_table_header_cell(
+                                        ("filer-th", col_idx),
+                                        &column,
+                                        ui,
+                                        px(m.ui_font_size),
+                                        false,
+                                        4.0,
+                                    )
+                                    .size_full()
+                                    .pr(px(2.0))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.apply_filer_action(FilerAction::Sort(col), cx);
+                                        cx.notify();
+                                    }))
+                                },
                                                     )
                                                     .child(
-                                                        div()
-                                                            .id(("filer-col-resizer", col_idx))
-                                                            .absolute()
-                                                            .top_0()
-                                                            .bottom_0()
-                                                            .left(px(col_w + 1.5))
-                                                            .w(px(9.0))
-                                                            .cursor_ew_resize()
-                                                            .flex()
-                                                            .items_center()
-                                                            .justify_center()
+                                                        metroterm_ui::create_table_resizer(
+                                    ("filer-col-resizer", col_idx),
+                                    col_w,
+                                    is_resizer_active,
+                                    ui,
+                                )
                                                             .on_hover(cx.listener(
                                                                 move |this, hovered: &bool, _, cx| {
                                                                     let next = if *hovered {
@@ -979,20 +951,7 @@ impl Workbench {
                                                                     },
                                                                 ),
                                                             )
-                                                            .child(
-                                                                div()
-                                                                    .w(px(1.0))
-                                                                    .h(px(if is_resizer_active {
-                                                                        25.0
-                                                                    } else {
-                                                                        15.0
-                                                                    }))
-                                                                    .bg(if is_resizer_active {
-                                                                        to_hsla(ui.muted)
-                                                                    } else {
-                                                                        to_hsla(ui.line)
-                                                                    }),
-                                                            ),
+                                    ,
                                                     )
                                             })),
                                     )
@@ -1002,6 +961,37 @@ impl Workbench {
                                             .flex_1()
                                             .w_full()
                                             .pb(px(10.0))
+                                            .on_mouse_down(
+                                                MouseButton::Right,
+                                                cx.listener(
+                                                    move |this, ev: &MouseDownEvent, window, cx| {
+                                                        cx.stop_propagation();
+                                                        dismiss_metro_tooltips(cx);
+                                                        this.close_popovers();
+                                                        let x = ev.position.x / px(1.0);
+                                                        let y = ev.position.y / px(1.0);
+                                                        this.filer_more_bounds.set(Some(
+                                                            Bounds::new(
+                                                                point(px(x), px(y)),
+                                                                size(px(1.0), px(1.0)),
+                                                            ),
+                                                        ));
+                                                        this.filer_blank_context_pos = (x, y);
+                                                        this.active_popover = Some(
+                                                            FloatingPopover::FilerBlankContext,
+                                                        );
+                                                        this.bump_menu_anim();
+                                                        this.show_workbench_popup(
+                                                            FloatingPopover::FilerBlankContext,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                        this.active_input = ActiveTextInput::None;
+                                                        window.focus(&this.filer_focus_handle, cx);
+                                                        cx.notify();
+                                                    },
+                                                ),
+                                            )
                                             .overflow_y_scroll()
                                             .restrict_scroll_to_axis()
                                             .track_scroll(&self.scroll_filer_v)
@@ -1162,16 +1152,15 @@ impl Workbench {
             (tr("Group").into(), row.group.clone()),
         ];
         let cell = |w: f32, txt: String, right: bool, col_hsla: Hsla| {
-            div()
-                .w(px(w))
-                .h_full()
-                .flex_shrink_0()
-                .overflow_hidden()
-                .flex()
-                .items_center()
-                .when(right, |e| e.justify_end())
-                .whitespace_nowrap()
-                .text_size(px(m.ui_font_size))
+            let column = {
+                let c = metroterm_ui::MetroTableColumn::fixed("", w);
+                if right {
+                    c.right_aligned()
+                } else {
+                    c
+                }
+            };
+            metroterm_ui::create_table_cell(&column, px(m.ui_font_size))
                 .text_color(col_hsla)
                 .child(txt)
         };
@@ -1207,15 +1196,19 @@ impl Workbench {
                         window.focus(&this.filer_focus_handle, cx);
                         this.commit_number_edit(cx);
                         this.active_input = ActiveTextInput::None;
-                        if ev.click_count >= 2 && row_for_left.is_dir {
-                            this.apply_filer_action(
-                                FilerAction::Open {
-                                    key: row_for_left.key.clone(),
-                                    name: row_for_left.name.clone(),
-                                    is_dir: row_for_left.is_dir,
-                                },
-                                cx,
-                            );
+                        if ev.click_count >= 2 {
+                            // Double click only opens; the second click must not
+                            // toggle the selection made by the first.
+                            if row_for_left.is_dir {
+                                this.apply_filer_action(
+                                    FilerAction::Open {
+                                        key: row_for_left.key.clone(),
+                                        name: row_for_left.name.clone(),
+                                        is_dir: row_for_left.is_dir,
+                                    },
+                                    cx,
+                                );
+                            }
                         } else {
                             this.apply_filer_action(
                                 FilerAction::Select {

@@ -9,32 +9,6 @@
 
 use std::net::SocketAddr;
 
-/// Device number (major, minor) of the controlling terminal of the process that owns the client
-/// end of a connection to `server` from `peer`.
-#[cfg(target_os = "linux")]
-pub fn client_tty(peer: SocketAddr, server: SocketAddr) -> Option<(u64, u64)> {
-    let inode = socket_inode(peer, server)?;
-    let pid = socket_owner(inode)?;
-    // The process itself, else the nearest parent with a terminal (a helper without one).
-    let mut pid = pid;
-    for _ in 0..8 {
-        let (ppid, tty) = stat(pid)?;
-        if tty != 0 {
-            return Some(decode_kernel_dev(tty));
-        }
-        if ppid <= 1 {
-            return None;
-        }
-        pid = ppid;
-    }
-    None
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn client_tty(_peer: SocketAddr, _server: SocketAddr) -> Option<(u64, u64)> {
-    None
-}
-
 /// A best-effort observation of a direct socket owner, not proof of the originating client.
 /// It is deliberately not an authorization capability: relays can forward traffic, procfs
 /// visibility can be incomplete, and same-user processes can share or pass descriptors.
@@ -189,21 +163,6 @@ pub fn describe_process(_pid: u32) -> Option<String> {
     None
 }
 
-/// (major, minor) of a device file's `st_rdev` (glibc's encoding).
-#[cfg(unix)]
-pub fn device_of(path: &std::path::Path) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let dev = std::fs::metadata(path).ok()?.rdev();
-    let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff);
-    let minor = (dev & 0xff) | ((dev >> 12) & !0xff);
-    Some((major, minor))
-}
-
-#[cfg(not(unix))]
-pub fn device_of(_path: &std::path::Path) -> Option<(u64, u64)> {
-    None
-}
-
 /// `tty_nr` of /proc/<pid>/stat → (major, minor) (the kernel's `new_encode_dev`).
 #[cfg(any(target_os = "linux", test))]
 fn decode_kernel_dev(dev: u64) -> (u64, u64) {
@@ -270,6 +229,7 @@ fn socket_inode(peer: SocketAddr, server: SocketAddr) -> Option<u64> {
 
 /// The process holding socket `inode` (only this user's processes are readable — enough).
 #[cfg(target_os = "linux")]
+#[cfg_attr(not(test), allow(dead_code))]
 fn socket_owner(inode: u64) -> Option<u32> {
     let wanted = format!("socket:[{inode}]");
     let own = std::process::id();
@@ -298,14 +258,8 @@ fn socket_owner(inode: u64) -> Option<u32> {
     None
 }
 
-/// (parent pid, tty_nr) of a process.
-#[cfg(target_os = "linux")]
-fn stat(pid: u32) -> Option<(u32, u64)> {
-    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    parse_stat(&text)
-}
-
 #[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(test), allow(dead_code))]
 fn parse_stat(text: &str) -> Option<(u32, u64)> {
     // `pid (comm) state ppid pgrp session tty_nr …` — comm may contain spaces and ')'.
     let rest = &text[text.rfind(')')? + 1..];

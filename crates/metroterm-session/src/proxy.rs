@@ -176,7 +176,7 @@ fn delete_password(
 }
 
 /// Read a stored proxy password (either scope) from a session worker.
-pub(crate) async fn read_password_async(
+pub async fn read_password_async(
     scope: ProxyScope,
     spec: &ProxySpec,
     username: &str,

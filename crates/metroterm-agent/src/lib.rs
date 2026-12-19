@@ -17,7 +17,7 @@ use std::{
 };
 use watch::*;
 /// A known agent CLI: manifest id, display name, bundled manifest, process names.
-pub(crate) struct AgentInfo {
+pub struct AgentInfo {
     pub id: &'static str,
     pub name: &'static str,
     file: &'static str,
@@ -38,7 +38,7 @@ macro_rules! agent {
     };
 }
 
-pub(crate) static AGENTS: &[AgentInfo] = &[
+pub static AGENTS: &[AgentInfo] = &[
     agent!("claude", "Claude Code", "claude.toml", ["claude-code"]),
     agent!("codex", "Codex", "codex.toml", []),
     agent!(

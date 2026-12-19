@@ -935,6 +935,43 @@ impl Workbench {
         }
     }
 
+    /// Stepper palette shared by the workbench and dialog number inputs:
+    /// line/focus/background/hover/button-hover/text colors in that order.
+    pub(in crate::shell) fn stepper_base_colors(
+        dark: bool,
+        is_focused: bool,
+        box_hovered: bool,
+        ui: &UiTokens,
+    ) -> (
+        gpui::Hsla,
+        gpui::Hsla,
+        gpui::Hsla,
+        gpui::Hsla,
+        gpui::Hsla,
+        gpui::Hsla,
+    ) {
+        (
+            to_hsla(if dark {
+                ui.control_line
+            } else {
+                ui.sender_field_line
+            }),
+            to_hsla(ui.control_focus),
+            to_hsla(if is_focused || box_hovered {
+                ui.control_hover
+            } else {
+                ui.control_bg
+            }),
+            to_hsla(ui.control_hover),
+            to_hsla(if dark {
+                ui.menu_hover
+            } else {
+                ui.stepper_hover_bg
+            }),
+            to_hsla(if dark { ui.control_text } else { ui.ink }),
+        )
+    }
+
     pub(in crate::shell) fn resolve_stepper_arrow_rgb(
         ui: &UiTokens,
         at_limit: bool,
@@ -1009,24 +1046,8 @@ impl Workbench {
         let dn_hovered = hover_part == Some(StepperHoverPart::Down) && !at_min;
 
         let dark = self.layout.theme_mode == MetroThemeMode::Dark;
-        let line_col = to_hsla(if dark {
-            ui.control_line
-        } else {
-            ui.sender_field_line
-        });
-        let focus_col = to_hsla(ui.control_focus);
-        let bg_col = to_hsla(if is_focused || box_hovered {
-            ui.control_hover
-        } else {
-            ui.control_bg
-        });
-        let hover_bg = to_hsla(ui.control_hover);
-        let btn_hover_bg = to_hsla(if dark {
-            ui.menu_hover
-        } else {
-            ui.stepper_hover_bg
-        });
-        let text_col = to_hsla(if dark { ui.control_text } else { ui.ink });
+        let (line_col, focus_col, bg_col, hover_bg, btn_hover_bg, text_col) =
+            Workbench::stepper_base_colors(dark, is_focused, box_hovered, ui);
 
         // 3-tier stepper arrow colors + live mouse-enter reaction:
         // Tier 1: Disabled (`ui.stepper_disabled`, dim gray when at min/max)

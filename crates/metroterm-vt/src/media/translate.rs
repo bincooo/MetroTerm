@@ -5,7 +5,7 @@ use super::{
 };
 use crate::TerminalGridSize;
 
-pub(crate) struct PreparedImage {
+pub struct PreparedImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
@@ -21,7 +21,7 @@ fn requested(dim: Dimension, cell: u32, viewport: u32) -> Option<f64> {
     }
 }
 
-pub(crate) fn prepare(
+pub fn prepare(
     protocol: ImageProtocol,
     mut data: Vec<u8>,
     sixel: &mut icy_sixel::SixelDecoder,

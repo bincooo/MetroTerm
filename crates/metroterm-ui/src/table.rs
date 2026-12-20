@@ -146,6 +146,13 @@ pub fn create_table_header_cell(
         .items_center()
         .gap(px(gap))
         .when_some(column.width, |el, w| el.w(px(w)))
+        // Flex columns (no fixed width) must grow to fill the remaining space,
+        // exactly like `create_table_cell` does for body cells. Without this the
+        // header label collapses to its content width and pushes every column to
+        // its right out of line with the body rows.
+        .when(column.width.is_none(), |el| {
+            el.flex_1().min_w(px(column.min_width.unwrap_or(0.0)))
+        })
         .when(column.right_align, |el| el.justify_end())
         .when(!column.right_align, |el| el.justify_between())
         .when(column.sortable, |el| {

@@ -39,6 +39,8 @@ macro_rules! ime_text_match {
             ActiveTextInput::SenderEditor => Some($($ref)* $this.sender.buffer),
             ActiveTextInput::PaletteSearch => Some($($ref)* $this.palette_query),
             ActiveTextInput::NewSessionName => Some($($ref)* $this.draft_session_name),
+            ActiveTextInput::SnippetTitle => Some($($ref)* $this.snippet_draft_title),
+            ActiveTextInput::SnippetCommand => Some($($ref)* $this.snippet_draft_command),
             ActiveTextInput::NewSessionHost => Some($($ref)* $this.draft_session_host),
             ActiveTextInput::NewSessionTerm => Some($($ref)* $this.draft_session_term),
             ActiveTextInput::NewSessionUser => Some($($ref)* $this.draft_session_user),

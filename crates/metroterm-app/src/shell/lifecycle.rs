@@ -289,13 +289,7 @@ impl Workbench {
             tabs: Vec::new(),
             active_tab_idx: 0,
             dock_panes: DockWorkspacePanes::default(),
-            panel_registry: {
-                // Builtin panels plus the demo extension panel: adding a
-                // panel is one `PanelPlugin` impl plus one `register` call.
-                let mut registry = PanelRegistry::builtins();
-                registry.register(Box::new(SystemInfoPanel));
-                registry
-            },
+            panel_registry: PanelRegistry::builtins(),
             monitor_interval_secs: 2,
             monitor_next_at: None,
             monitor_window_visible: false,
@@ -303,6 +297,8 @@ impl Workbench {
             status_message: "空 面板已关闭".to_owned(),
             palette_query: String::new(),
             draft_session_name: String::new(),
+            snippet_draft_title: String::new(),
+            snippet_draft_command: String::new(),
             draft_session_host: String::new(),
             draft_session_term: String::new(),
             draft_session_user: std::env::var("USER").unwrap_or_default(),
@@ -872,6 +868,7 @@ impl Workbench {
             main_window_size: self.main_window_size,
             tunnels: self.tunnels.saved(),
             settings: PersistedSettings {
+                snippets: self.snippets.clone(),
                 focus_options: self.focus_options.clone(),
                 font_ligatures: self.font_ligatures,
                 ui_font: self.ui_font.clone(),
@@ -1182,6 +1179,7 @@ impl Workbench {
         };
         self.main_window_size = saved.main_window_size.filter(|size| size.valid());
         self.focus_options = settings.focus_options.clone();
+        self.snippets = settings.snippets.clone();
         self.tunnels.restore(saved.tunnels);
         self.font_ligatures = settings.font_ligatures;
         self.ui_font = settings.ui_font.clone().filter(|name| {

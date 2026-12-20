@@ -215,7 +215,6 @@ impl Workbench {
                                                     )
                                                 })
                                             })
-                                            .hover(|s| s.bg(to_hsla(ui.session_tab_hover_bg)))
                                             .flex()
                                             .items_center()
                                             .px(px(7.0))

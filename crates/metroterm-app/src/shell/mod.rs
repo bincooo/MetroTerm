@@ -37,7 +37,7 @@ use chrome::menus::{
 use chrome::menus::{popup_menu_height, top_menu_height};
 #[cfg(test)]
 use chrome::popovers::{compact_shadow_hit, shadowed_popup_bounds, submenu_shadowed_popup_bounds};
-pub(in crate::shell) use panel_plugins::{PanelRegistry, SystemInfoPanel};
+pub(in crate::shell) use panel_plugins::PanelRegistry;
 use chrome::popovers::{
     dismiss_compact_shadow_click, is_context_popup, native_popup_origin,
     shadowed_popup_bounds_scaled, submenu_shadowed_popup_bounds_scaled, workbench_popup_options,
@@ -299,6 +299,8 @@ enum ActiveTextInput {
     SenderEditor,
     PaletteSearch,
     NewSessionName,
+    SnippetTitle,
+    SnippetCommand,
     NewSessionHost,
     NewSessionTerm,
     NewSessionUser,
@@ -958,6 +960,8 @@ impl SavedWindowSize {
 #[derive(Clone, Serialize, Deserialize)]
 struct PersistedSettings {
     #[serde(default)]
+    snippets: Vec<SnippetEntry>,
+    #[serde(default)]
     focus_options: FocusOptions,
     #[serde(default)]
     font_ligatures: bool,
@@ -1252,6 +1256,8 @@ pub struct Workbench {
     pub status_message: String,
     pub palette_query: String,
     pub draft_session_name: String,
+    pub snippet_draft_title: String,
+    pub snippet_draft_command: String,
     pub draft_session_host: String,
     /// Terminal type for the session's `TERM` variable; empty uses the default.
     pub draft_session_term: String,
@@ -1653,6 +1659,8 @@ pub struct MetroDialogWindow {
     modal: ActiveModal,
     focus_handle: FocusHandle,
     scroll_handle: ScrollHandle,
+    /// Whether the "add snippet" form overlay is open inside the Snippets dialog.
+    snippet_add_open: bool,
     hovered_stepper: Option<(&'static str, StepperHoverPart)>,
     log_folder_choosing: bool,
     session_popup: Option<SessionPopup>,

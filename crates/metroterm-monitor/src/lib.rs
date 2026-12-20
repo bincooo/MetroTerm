@@ -122,7 +122,7 @@ pub fn matching_processes<'a>(
 
 /// Fixed widths for the process table's PID / User / CPU / Memory columns. The
 /// Name column takes the remaining width. These are not user-resizable.
-pub const PROCESS_COLUMN_WIDTHS: [f32; 4] = [46.0, 54.0, 42.0, 60.0];
+pub const PROCESS_COLUMN_WIDTHS: [f32; 4] = [46.0, 54.0, 42.0, 68.0];
 
 /// Rolling 60-sample sparkline series matching `MetroTerm`'s `Spark` charts.
 #[derive(Clone, Debug, Default)]
@@ -775,8 +775,8 @@ mod tests {
 
     #[test]
     fn process_column_widths_are_fixed_and_fit_the_default_panel() {
-        assert_eq!(PROCESS_COLUMN_WIDTHS, [46.0, 54.0, 42.0, 60.0]);
-        // Together with the 40px Name floor and the header's 6px side padding
+        assert_eq!(PROCESS_COLUMN_WIDTHS, [46.0, 54.0, 42.0, 68.0]);
+        // Together with the 40px Name floor and the shared 6px side padding
         // and 4px gaps, the four fixed columns fit the default 280px panel
         // without horizontal scrolling.
         let fixed: f32 = PROCESS_COLUMN_WIDTHS.iter().sum();

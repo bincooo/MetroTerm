@@ -577,6 +577,10 @@ impl KeyRoutingMode {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnippetEntry {
     pub id: String,
+    /// Explorer connection profile this snippet belongs to. Snippets are shared
+    /// by tabs using the same profile, but never shown for another profile.
+    #[serde(default)]
+    pub profile_id: String,
     pub title: String,
     pub category: String,
     pub command: String,
@@ -820,32 +824,8 @@ pub struct WorkbenchGeometry {
 
 #[must_use]
 pub fn default_snippets() -> Vec<SnippetEntry> {
-    vec![
-        SnippetEntry {
-            id: "snip-1".into(),
-            title: "Journalctl Follow Errors".into(),
-            category: "Systemd".into(),
-            command: "journalctl -p err..alert -f".into(),
-        },
-        SnippetEntry {
-            id: "snip-2".into(),
-            title: "Listening TCP Sockets".into(),
-            category: "Network".into(),
-            command: "ss -tulpn".into(),
-        },
-        SnippetEntry {
-            id: "snip-3".into(),
-            title: "Container Resource Stats".into(),
-            category: "Docker".into(),
-            command: "docker stats --no-stream".into(),
-        },
-        SnippetEntry {
-            id: "snip-4".into(),
-            title: "Kubernetes Failing Pods".into(),
-            category: "K8s".into(),
-            command: "kubectl get pods -A --field-selector=status.phase!=Running".into(),
-        },
-    ]
+    // No built-in demo commands: users manage snippets against Explorer profiles.
+    Vec::new()
 }
 
 /// No tunnel is created until a real forwarding backend exists.
@@ -1394,10 +1374,10 @@ mod plugin_compat {
         assert_eq!(v, DockPanelView::Filer);
         let v: DockPanelView = serde_json::from_str("\"clock\"").unwrap();
         assert_eq!(v, DockPanelView::Custom("clock"));
-        let s = serde_json::to_string(&DockPanelView::Custom("system-info")).unwrap();
-        assert_eq!(s, "{\"Custom\":\"system-info\"}");
+        let s = serde_json::to_string(&DockPanelView::Custom("clock")).unwrap();
+        assert_eq!(s, "{\"Custom\":\"clock\"}");
         let v: DockPanelView = serde_json::from_str(&s).unwrap();
-        assert_eq!(v, DockPanelView::Custom("system-info"));
+        assert_eq!(v, DockPanelView::Custom("clock"));
     }
 
     /// Workspaces saved before the plugin seam keep loading unchanged.

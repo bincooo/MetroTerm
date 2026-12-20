@@ -315,6 +315,8 @@ impl Workbench {
         let ui = &self.theme.ui;
         let m = &self.theme.metrics;
         let accent = self.active_accent();
+        let active_profile_id = self.tabs.get(self.active_tab_idx).map(|tab| tab.profile.id.as_str()).unwrap_or_default();
+        let visible_snippets = self.snippets.iter().filter(|snippet| snippet.profile_id == active_profile_id).collect::<Vec<_>>();
         div()
             .relative()
             .flex_1()
@@ -332,7 +334,7 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .children(self.snippets.iter().enumerate().map(|(i, snip)| {
+                    .children(visible_snippets.into_iter().enumerate().map(|(i, snip)| {
                         let cmd = snip.command.clone();
                         let title = snip.title.clone();
                         let cat = snip.category.clone();

@@ -818,8 +818,6 @@ impl Workbench {
             .w_full()
             .flex()
             .flex_col()
-            .border_t_1()
-            .border_color(to_hsla(ui.line_soft))
             .child(
                 div()
                     .px(px(6.0))
@@ -1019,6 +1017,9 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .w_full()
+                    // The horizontal inset lives on each row (not this wrapper)
+                    // so a selected/hovered row's background spans the full row
+                    // width while its cells still line up with the header.
                     .flex()
                     .flex_col()
                     .when(processes.is_empty(), |el| {
@@ -1055,6 +1056,10 @@ impl Workbench {
                             name: p.name.clone(),
                         };
                         metroterm_ui::create_table_row(("proc-row", pid as usize), 23.0, 4.0)
+                            .w_full()
+                            // Keep cells aligned with the header's 6px inset
+                            // while the row background spans the full width.
+                            .px(px(6.0))
                             .text_size(metroterm_ui::ui_text_size(11.0))
                             .bg(if selected {
                                 to_hsla(ui.active)

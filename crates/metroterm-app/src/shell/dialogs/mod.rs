@@ -84,72 +84,266 @@ impl MetroDialogWindow {
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
         let ui = wb.theme.ui;
-        let m = wb.theme.metrics;
         let accent = wb.active_accent();
-        let snippets = wb.snippets.clone();
+        let active_profile = wb.tabs.get(wb.active_tab_idx).map(|tab| tab.profile.clone());
+        let profile_id = active_profile
+            .as_ref()
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
+        let profile_name = active_profile
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| tr("No active shell").to_owned());
+        let snippets = wb
+            .snippets
+            .iter()
+            .filter(|s| s.profile_id == profile_id)
+            .cloned()
+            .collect::<Vec<_>>();
+        let snippet_count = snippets.len();
+        let has_profile = !profile_id.is_empty();
+        let form_open = self.snippet_add_open;
+        let title_value = wb.snippet_draft_title.clone();
+        let command_value = wb.snippet_draft_command.clone();
+        let add_enabled = has_profile
+            && !title_value.trim().is_empty()
+            && !command_value.trim().is_empty();
+        let primary_text = to_hsla(metroterm_ui::MetroDesignColors::from_ui(&ui).primary_text);
+        let muted = to_hsla(ui.muted);
 
         create_dialog_body()
+            .relative()
             .child(
                 create_dialog_content()
                     .child(
-                        create_dialog_scroll_content("dlg-snippets-scroll")
-                            .track_scroll(&self.scroll_handle)
-                            .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
-                            .gap(px(6.0))
-                            .children(snippets.into_iter().enumerate().map(|(i, snip)| {
-                                let cmd = snip.command.clone();
-                                let title = snip.title.clone();
-                                let cat = snip.category.clone();
-                                with_metro_tooltip(
-                                    div()
-                                        .id(("dlg-snip-card", i))
-                                        .p(px(8.0))
-                                        .bg(to_hsla(ui.control_bg))
-                                        .border_1()
-                                        .border_color(to_hsla(ui.line))
-                                        .hover(move |s| s.border_color(to_hsla(accent)))
-                                        .cursor_pointer()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(4.0))
-                                        .on_click(cx.listener(move |this, _, _, dcx| {
-                                            let cmd_run = cmd.clone();
-                                            let title_run = title.clone();
-                                            this.workbench.update(dcx, |wb, wcx| {
-                                                if let Some(tab) = wb.tabs.get(wb.active_tab_idx) {
-                                                    tab.primary_view.read(wcx).session.send_raw(
-                                                        format!("{cmd_run}\r").into_bytes(),
-                                                    );
-                                                    wb.status_message =
-                                                        format!("已运行片段: {title_run}");
-                                                    wcx.notify();
-                                                }
-                                            });
-                                        }))
-                                        .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .child(
+                                // Fixed header: profile identity plus the primary add action.
+                                div()
+                                    .w_full()
+                                    .flex_shrink_0()
+                                    .pl(px(30.0))
+                                    .pr(px(30.0))
+                                    .py(px(10.0))
+                                    .border_b_1()
+                                    .border_color(to_hsla(ui.line_soft))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(10.0))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex()
+                                            .items_start()
+                                            .gap(px(10.0))
+                                            // Matching 24px leading square keeps the header
+                                            // title aligned with the snippet titles below.
+                                            .child(
+                                                div()
+                                                    .w(px(24.0))
+                                                    .h(px(24.0))
+                                                    .flex_shrink_0()
+                                                    .bg(to_hsla(ui.control_hover))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(create_icon(IconName::Terminal, 14.0, to_hsla(accent))),
+                                            )
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap(px(1.0))
+                                                    .child(
+                                                        div()
+                                                            .overflow_hidden()
+                                                            .whitespace_nowrap()
+                                                            .text_size(metroterm_ui::ui_text_size(12.5))
+                                                            .text_color(to_hsla(ui.ink))
+                                                            .child(if has_profile {
+                                                                profile_name.clone()
+                                                            } else {
+                                                                tr("No active shell").to_owned()
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(metroterm_ui::ui_text_size(11.0))
+                                                            .text_color(to_hsla(ui.muted))
+                                                            .child(if has_profile {
+                                                                format!("{} · {}", tr("Snippets"), snippet_count)
+                                                            } else {
+                                                                tr("Open a terminal session to manage snippets").to_owned()
+                                                            }),
+                                                    ),
+                                            ),
+                                    )
+                                    .child(
+                                        create_dialog_primary_button("snippet-add-open", &ui)
+                                            .when(!has_profile, |button| button.opacity(0.5))
+                                            .on_click(cx.listener(|this, _, window, dcx| {
+                                                this.open_snippet_form(window, dcx);
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(6.0))
+                                                    .child(create_icon(IconName::Plus, 12.0, primary_text))
+                                                    .child(tr("Add snippet")),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                create_dialog_scroll_content("dlg-snippets-scroll")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .track_scroll(&self.scroll_handle)
+                                    .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
+                                    .gap(px(8.0))
+                                    .when(snippets.is_empty(), |el| {
+                                        el.child(
                                             div()
+                                                .w_full()
+                                                .flex_1()
                                                 .flex()
-                                                .justify_between()
-                                                .text_size(px(m.ui_font_size))
+                                                .flex_col()
+                                                .items_center()
+                                                .justify_center()
+                                                .gap(px(7.0))
+                                                .py(px(24.0))
+                                                .child(create_icon(IconName::Terminal, 26.0, muted))
                                                 .child(
                                                     div()
+                                                        .text_size(metroterm_ui::ui_text_size(12.0))
                                                         .text_color(to_hsla(ui.ink))
-                                                        .child(snip.title),
+                                                        .child(tr("No snippets yet")),
                                                 )
                                                 .child(
-                                                    div().text_color(to_hsla(accent)).child(cat),
+                                                    div()
+                                                        .text_size(metroterm_ui::ui_text_size(11.0))
+                                                        .text_color(to_hsla(ui.muted))
+                                                        .text_center()
+                                                        .child(tr("Add a command to reuse it in this profile.")),
                                                 ),
                                         )
-                                        .child(
+                                    })
+                                    .children(snippets.into_iter().enumerate().map(|(i, snip)| {
+                                        let cmd = snip.command.clone();
+                                        let title = snip.title.clone();
+                                        let title_for_run = title.clone();
+                                        let id = snip.id.clone();
+                                        let snippet_profile_id = snip.profile_id.clone();
+                                        with_metro_tooltip(
                                             div()
-                                                .text_size(px(m.ui_font_size))
-                                                .text_color(to_hsla(ui.muted))
-                                                .child(snip.command),
-                                        ),
-                                    tr("Click to send this snippet to the current terminal"),
-                                    &ui,
-                                )
-                            })),
+                                                .id(("dlg-snip-card", i))
+                                                .p(px(10.0))
+                                                .bg(to_hsla(ui.control_bg))
+                                                .border_1()
+                                                .border_color(to_hsla(ui.line_soft))
+                                                .hover(|s| s.border_color(to_hsla(ui.control_line)))
+                                                .flex()
+                                                .items_start()
+                                                .gap(px(10.0))
+                                                .child(
+                                                    div()
+                                                        .id(("dlg-snip-run", i))
+                                                        .min_w_0()
+                                                        .flex_1()
+                                                        .cursor_pointer()
+                                                        .flex()
+                                                        .items_start()
+                                                        .gap(px(10.0))
+                                                        .on_click(cx.listener(move |this, _, window, dcx| {
+                                                            let cmd_run = cmd.clone();
+                                                            let title_run = title_for_run.clone();
+                                                            let ran = this.workbench.update(dcx, |wb, wcx| {
+                                                                let mut ran = false;
+                                                                if let Some(tab) = wb.tabs.get(wb.active_tab_idx) {
+                                                                    if tab.profile.id == snippet_profile_id {
+                                                                        tab.primary_view.read(wcx).session.send_raw(format!("{cmd_run}\r").into_bytes());
+                                                                        wb.status_message = format!("已运行片段: {title_run}");
+                                                                        ran = true;
+                                                                    }
+                                                                }
+                                                                wcx.notify();
+                                                                ran
+                                                            });
+                                                            if ran {
+                                                                this.close_self(window, dcx);
+                                                            }
+                                                        }))
+                                                        // Leading run glyph in a fixed square so the
+                                                        // title and command lines share one left edge
+                                                        // and stay vertically centred together.
+                                                        .child(
+                                                            div()
+                                                                .w(px(24.0))
+                                                                .h(px(24.0))
+                                                                .flex_shrink_0()
+                                                                .bg(to_hsla(ui.control_hover))
+                                                                .flex()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .child(create_icon(IconName::Play, 11.0, to_hsla(accent))),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .flex_1()
+                                                                .flex()
+                                                                .flex_col()
+                                                                .gap(px(2.0))
+                                                                .child(
+                                                                    div()
+                                                                        .min_w_0()
+                                                                        .overflow_hidden()
+                                                                        .whitespace_nowrap()
+                                                                        .text_size(metroterm_ui::ui_text_size(12.0))
+                                                                        .text_color(to_hsla(ui.ink))
+                                                                        .child(title),
+                                                                )
+                                                                .child(
+                                                                    div()
+                                                                        .overflow_hidden()
+                                                                        .whitespace_nowrap()
+                                                                        .text_size(metroterm_ui::ui_text_size(11.0))
+                                                                        .text_color(to_hsla(ui.muted))
+                                                                        .child(snip.command),
+                                                                ),
+                                                        ),
+                                                )
+                                                .child(
+                                                    create_icon_button(
+                                                        ("snippet-delete", i),
+                                                        IconName::Trash,
+                                                        13.0,
+                                                        24.0,
+                                                        24.0,
+                                                        to_hsla(ui.muted),
+                                                        to_hsla(ui.active),
+                                                        tr("Delete snippet"),
+                                                        &ui,
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, _, dcx| {
+                                                        this.workbench.update(dcx, |wb, wcx| {
+                                                            wb.snippets.retain(|entry| entry.id != id);
+                                                            wb.persist_workspaces();
+                                                            wcx.notify();
+                                                        });
+                                                    })),
+                                                ),
+                                            tr("Click to send this snippet to the current terminal"),
+                                            &ui,
+                                        )
+                                    })),
+                            ),
                     )
                     .child(self.render_dialog_scrollbar(&ui, cx)),
             )
@@ -160,6 +354,179 @@ impl MetroDialogWindow {
                         .child(tr("Close")),
                 ),
             )
+            .when(form_open, |el| {
+                el.child(self.render_snippet_form_overlay(
+                    &ui,
+                    &title_value,
+                    &command_value,
+                    add_enabled,
+                    cx,
+                ))
+            })
+    }
+
+    /// Centered modal form laid over the snippets list for creating a snippet.
+    fn render_snippet_form_overlay(
+        &self,
+        ui: &UiTokens,
+        title_value: &str,
+        command_value: &str,
+        add_enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let primary_text = to_hsla(metroterm_ui::MetroDesignColors::from_ui(ui).primary_text);
+        modal_backdrop("snippet-form-backdrop").child(
+            modal_card(ui, 380.0)
+                .child(create_dialog_embedded_titlebar(
+                    ui,
+                    tr("Snippets"),
+                    tr("New snippet"),
+                    div(),
+                ))
+                .child(
+                    div()
+                        .w_full()
+                        .px(px(16.0))
+                        .py(px(14.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .child(
+                            create_form_section()
+                                .child(create_form_label(tr("Name"), ui))
+                                .child(self.session_text_field_with_placeholder(
+                                    "snippet-title",
+                                    ActiveTextInput::SnippetTitle,
+                                    title_value.to_owned(),
+                                    tr("e.g. Git status"),
+                                    ui,
+                                    cx,
+                                )),
+                        )
+                        .child(
+                            create_form_section()
+                                .child(create_form_label(tr("Command"), ui))
+                                .child(self.session_text_field_with_placeholder(
+                                    "snippet-command",
+                                    ActiveTextInput::SnippetCommand,
+                                    command_value.to_owned(),
+                                    tr("e.g. git status --short"),
+                                    ui,
+                                    cx,
+                                )),
+                        )
+                        .child(create_form_hint(
+                            tr("Runs in the current terminal for this profile."),
+                            ui,
+                        )),
+                )
+                .child(
+                    create_dialog_footer(ui)
+                        .child(
+                            create_dialog_secondary_button("snippet-form-cancel", ui)
+                                .on_click(cx.listener(|this, _, _, dcx| {
+                                    this.close_snippet_form(dcx);
+                                }))
+                                .child(tr("Cancel")),
+                        )
+                        .child(
+                            create_dialog_primary_button("snippet-form-add", ui)
+                                .when(!add_enabled, |button| button.opacity(0.5))
+                                .on_click(cx.listener(|this, _, _, dcx| {
+                                    this.submit_snippet_form(dcx);
+                                }))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(create_icon(IconName::Plus, 12.0, primary_text))
+                                        .child(tr("Add snippet")),
+                                ),
+                        ),
+                ),
+        )
+    }
+
+    /// Open the add-snippet form, clearing any previous draft first.
+    fn open_snippet_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has_tab = {
+            let wb = self.workbench.read(cx);
+            wb.tabs.get(wb.active_tab_idx).is_some()
+        };
+        if !has_tab {
+            return;
+        }
+        self.workbench.update(cx, |wb, wcx| {
+            wb.snippet_draft_title.clear();
+            wb.snippet_draft_command.clear();
+            wb.active_input = ActiveTextInput::SnippetTitle;
+            wb.edit_field = ActiveTextInput::None;
+            wb.input_caret_on = true;
+            wcx.notify();
+        });
+        self.snippet_add_open = true;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    /// Dismiss the add-snippet form and discard its draft.
+    fn close_snippet_form(&mut self, cx: &mut Context<Self>) {
+        self.snippet_add_open = false;
+        self.workbench.update(cx, |wb, wcx| {
+            wb.commit_number_edit(wcx);
+            wb.snippet_draft_title.clear();
+            wb.snippet_draft_command.clear();
+            if matches!(
+                wb.active_input,
+                ActiveTextInput::SnippetTitle | ActiveTextInput::SnippetCommand
+            ) {
+                wb.active_input = ActiveTextInput::None;
+            }
+            wcx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Validate and commit the draft shown in the add-snippet form.
+    fn submit_snippet_form(&mut self, cx: &mut Context<Self>) {
+        let added = self.workbench.update(cx, |wb, wcx| {
+            let title = wb.snippet_draft_title.trim().to_owned();
+            let command = wb.snippet_draft_command.trim().to_owned();
+            let Some(profile) = wb.tabs.get(wb.active_tab_idx).map(|tab| tab.profile.clone()) else {
+                return false;
+            };
+            if title.is_empty()
+                || command.is_empty()
+                || title.chars().any(char::is_control)
+                || command.contains('\0')
+            {
+                return false;
+            }
+            let id = format!(
+                "snippet-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos())
+            );
+            wb.snippets.push(SnippetEntry {
+                id,
+                profile_id: profile.id,
+                title,
+                category: profile.name,
+                command,
+            });
+            wb.snippet_draft_title.clear();
+            wb.snippet_draft_command.clear();
+            wb.active_input = ActiveTextInput::None;
+            wb.persist_workspaces();
+            wcx.notify();
+            true
+        });
+        if added {
+            self.snippet_add_open = false;
+            cx.notify();
+        }
     }
 
     pub(in crate::shell) fn render_about_dialog_body(
@@ -312,7 +679,7 @@ impl Workbench {
             ActiveModal::LogSettings => (520.0, 540.0),
             ActiveModal::ProxySettings => (430.0, 405.0),
             ActiveModal::Tunnels => (480.0, 480.0),
-            ActiveModal::Snippets => (520.0, 360.0),
+            ActiveModal::Snippets => (520.0, 440.0),
             ActiveModal::About => (500.0, 480.0),
             ActiveModal::McpApproval => (520.0, 340.0),
             ActiveModal::JumpHost => (440.0, 400.0),
@@ -854,24 +1221,4 @@ impl Workbench {
         self.restore_suspended_dialog(cx);
     }
 
-    pub(in crate::shell) fn execute_palette_command(&mut self, code: u8, cx: &mut Context<Self>) {
-        if code == 2 {
-            self.open_modal_window(ActiveModal::NewSession, cx);
-            return;
-        }
-        self.close_modal_window(cx);
-        match code {
-            1 => self.spawn_tab_from_profile(ConnectionProfile::local_default(), cx),
-            3 => {
-                let next = self.layout.theme_mode.next();
-                self.set_theme_mode(next, cx);
-            }
-            4 => self.cycle_gutter_mode(cx),
-            6 => self.layout.right_panel_visible = !self.layout.right_panel_visible,
-            7 => self.layout.footer_sender_visible = !self.layout.footer_sender_visible,
-            8 => self.dispatch_sender(cx),
-            _ => {}
-        }
-        cx.notify();
-    }
 }

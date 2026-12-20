@@ -6,9 +6,6 @@
 //! so no dispatch `match`, enum arm or menu list needs editing.
 use super::*;
 
-mod system_info;
-pub(in crate::shell) use system_info::SystemInfoPanel;
-
 /// Contract implemented by every dockable panel.
 pub(in crate::shell) trait PanelPlugin {
     /// Identity used for dock state, selection and persistence. Builtin

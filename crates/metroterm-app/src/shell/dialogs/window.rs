@@ -13,16 +13,57 @@ fn select_highlight_next(highlight: usize, key: &str, last: usize) -> usize {
     }
 }
 
+struct PaletteCommand {
+    title: String,
+    keywords: String,
+    shortcut: String,
+    code: u16,
+    disabled: bool,
+}
+
 impl MetroDialogWindow {
-    const PALETTE_COMMANDS: [(&'static str, &'static str, u8); 7] = [
-        ("新建本地终端标签页", "Ctrl+T", 1),
-        ("新建远程 SSH / 串口会话…", "Ctrl+N", 2),
-        ("切换主题 (Dark / Light / Gold)", "Ctrl+Shift+K", 3),
-        ("切换时间戳与行号边距", "Ctrl+Shift+G", 4),
-        ("切换右侧监控面板", "Ctrl+Shift+M", 6),
-        ("切换底部发送器面板", "Ctrl+J", 7),
-        ("运行批量发送器", "Ctrl+Shift+Enter", 8),
-    ];
+    fn palette_commands(wb: &Workbench) -> Vec<PaletteCommand> {
+        let mut commands = Vec::new();
+        let submenu_name = |sub| match sub {
+            SubMenuId::Recent => "Recent",
+            SubMenuId::Log => "Log",
+            SubMenuId::Preferences => "Preferences",
+            SubMenuId::Zoom => "Zoom",
+        };
+        for menu in TopMenu::ALL {
+            for row in wb.build_top_menu_rows(menu) {
+                let TopMenuRow::Item { code, label, shortcut, submenu, disabled, .. } = row else { continue; };
+                if let Some(submenu) = submenu {
+                    for child in wb.build_submenu_rows(submenu) {
+                        if let TopMenuRow::Item { code, label, shortcut, disabled, .. } = child {
+                            commands.push(PaletteCommand {
+                                title: format!("{} / {} / {}", menu.label_en(), submenu_name(submenu), label),
+                                keywords: format!("{} {} {} {} {}", menu.label_en(), submenu_name(submenu), label, tr_legacy(&label), shortcut),
+                                shortcut: shortcut.to_owned(), code, disabled,
+                            });
+                        }
+                    }
+                } else {
+                    commands.push(PaletteCommand {
+                        title: format!("{} / {}", menu.label_en(), label),
+                        keywords: format!("{} {} {} {}", menu.label_en(), label, tr_legacy(&label), shortcut),
+                        shortcut: shortcut.to_owned(), code, disabled,
+                    });
+                }
+            }
+        }
+        commands
+    }
+
+    fn run_palette_command(&mut self, code: u16, window: &mut Window, cx: &mut Context<Self>) {
+        let main = self.workbench.read(cx).main_window_handle;
+        self.close_self(window, cx);
+        if let Some(main) = main {
+            cx.defer(move |app| {
+                let _ = main.update(app, |wb, window, cx| wb.execute_top_menu_code(code, window, cx));
+            });
+        }
+    }
 
     // On Linux, honor the decoration mode actually granted by the window manager,
     // not just the preference: server decorations already provide the frame.
@@ -49,6 +90,7 @@ impl MetroDialogWindow {
             modal,
             focus_handle: cx.focus_handle(),
             scroll_handle: ScrollHandle::new(),
+            snippet_add_open: false,
             hovered_stepper: None,
             log_folder_choosing: false,
             session_popup: None,
@@ -422,6 +464,40 @@ impl MetroDialogWindow {
                 }
             }
         }
+        if self.modal == ActiveModal::Snippets && self.snippet_add_open {
+            match ks.key.as_str() {
+                "escape" => {
+                    self.close_snippet_form(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" | "return" => {
+                    self.submit_snippet_form(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "tab" => {
+                    self.workbench.update(cx, |wb, wcx| {
+                        wb.commit_number_edit(wcx);
+                        wb.active_input = match wb.active_input {
+                            ActiveTextInput::SnippetTitle => ActiveTextInput::SnippetCommand,
+                            _ => ActiveTextInput::SnippetTitle,
+                        };
+                        wb.edit_field = ActiveTextInput::None;
+                        wb.input_caret_on = true;
+                        wcx.notify();
+                    });
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {
+                    self.workbench
+                        .update(cx, |wb, wcx| wb.handle_text_input_key(event, window, wcx));
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
         if self.modal == ActiveModal::JumpHost {
             if self.jump_auth_select_open {
                 let last = SshAuthPreference::ALL.len() - 1;
@@ -749,14 +825,14 @@ impl MetroDialogWindow {
             return;
         }
         if self.modal == ActiveModal::CommandPalette && (ks.key == "enter" || ks.key == "return") {
-            let q = self.workbench.read(cx).palette_query.to_lowercase();
-            if let Some((_, _, code)) = Self::PALETTE_COMMANDS
-                .into_iter()
-                .find(|(name, _, _)| q.is_empty() || name.to_lowercase().contains(&q))
-            {
-                self.workbench.update(cx, |wb, wcx| {
-                    wb.execute_palette_command(code, wcx);
-                });
+            let (query, commands) = {
+                let wb = self.workbench.read(cx);
+                (wb.palette_query.to_lowercase(), Self::palette_commands(&wb))
+            };
+            if let Some(command) = commands.into_iter().find(|command| {
+                !command.disabled && (query.is_empty() || command.keywords.to_lowercase().contains(&query))
+            }) {
+                self.run_palette_command(command.code, window, cx);
             }
             return;
         }
@@ -1114,6 +1190,7 @@ impl MetroDialogWindow {
         let query_raw = wb.palette_query.clone();
         let q = query_raw.to_lowercase();
         let is_search_focused = wb.active_input == ActiveTextInput::PaletteSearch;
+        let commands = Self::palette_commands(&wb);
 
         create_dialog_body()
             .child(
@@ -1178,14 +1255,14 @@ impl MetroDialogWindow {
                                 )),
                             )
                             .children(
-                                Self::PALETTE_COMMANDS
+                                commands
                                     .into_iter()
-                                    .filter(|(name, _, _)| {
-                                        q.is_empty()
-                                            || name.to_lowercase().contains(&q)
-                                            || tr_legacy(name).to_lowercase().contains(&q)
-                                    })
-                                    .map(|(name, shortcut, code)| {
+                                    .filter(|command| q.is_empty() || command.keywords.to_lowercase().contains(&q))
+                                    .map(|command| {
+                                        let title = command.title;
+                                        let shortcut = command.shortcut;
+                                        let code = command.code;
+                                        let disabled = command.disabled;
                                         div()
                                             .id(("pal-item", usize::from(code)))
                                             .h(px(25.0))
@@ -1195,17 +1272,18 @@ impl MetroDialogWindow {
                                             .items_center()
                                             .justify_between()
                                             .hover(move |s| s.bg(to_hsla(ui.menu_hover)))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, dcx| {
-                                                this.workbench.update(dcx, |wb, wcx| {
-                                                    wb.execute_palette_command(code, wcx);
-                                                });
+                                            .when(disabled, |el| el.opacity(0.5))
+                                            .when(!disabled, |el| el.cursor_pointer())
+                                            .on_click(cx.listener(move |this, _, window, dcx| {
+                                                if !disabled {
+                                                    this.run_palette_command(code, window, dcx);
+                                                }
                                             }))
                                             .child(
                                                 div()
                                                     .text_size(metroterm_ui::ui_text_size(12.0))
                                                     .text_color(to_hsla(ui.ink))
-                                                    .child(tr_legacy(name)),
+                                                    .child(title),
                                             )
                                             .child(
                                                 div()

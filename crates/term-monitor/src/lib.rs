@@ -10,7 +10,7 @@ mod input;
 mod remote;
 mod state;
 mod view;
-mod view_extra;
+mod view_widgets;
 
 pub use domain::remote_domain;
 pub use domain::remote_domain as remote_domain_api;
@@ -21,7 +21,7 @@ pub use domain::{
 pub use remote::RemoteMonitorState;
 pub use state::State;
 pub use term_core::monitor::RemoteProcessAction;
-pub use view_extra::context_menu_rows;
+pub use view_widgets::context_menu_rows;
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
 use std::ops::Range;

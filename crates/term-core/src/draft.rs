@@ -3,7 +3,7 @@
 //! 这里只做**纯校验**，不依赖任何 UI 类型：把 `SessionDraft` 交给 [`validate`]，
 //! 返回结构化的 [`DraftError`]。应用层（`term-app`）负责把错误文案展示到界面。
 //!
-//! 校验项从原 `dialogs/connection.rs::submit_new_session_draft` 的内联分支下沉而来，
+//! 校验项从原 `shell/dialog/connection/draft.rs::submit_new_session_draft` 的内联分支下沉而来，
 //! 目的是让核心规则可以脱离 GPUI 单元测试。
 
 use crate::serial::SerialSettings;

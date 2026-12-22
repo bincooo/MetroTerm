@@ -9,7 +9,7 @@ License: Apache-2.0 or MIT
  at your option. On Debian systems, the complete text of the Apache
  License 2.0 can be found in "/usr/share/common-licenses/Apache-2.0".
 
-Files: crates/term-ui/src/icons.rs
+Files: crates/term-ui/src/icon.rs
 Copyright: 2026 Wing
 License: MIT
  Asset registry adapted from zeron. Full text is included in

@@ -282,8 +282,12 @@ impl Render for Workbench {
             })
             .when(explorer_dialog_open, |el| {
                 let theme = self.theme.clone();
+                let focus = term_explorer::PanelFocus::new(
+                    &self.explorer_panel.read(cx).focus_handle(),
+                    window,
+                );
                 let overlay = self.explorer_panel.update(&mut *cx, |panel, pcx| {
-                    panel.render_dialog_overlay(&theme, pcx)
+                    panel.render_dialog_overlay(&theme, focus, pcx)
                 });
                 el.child(overlay)
             })

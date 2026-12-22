@@ -19,6 +19,26 @@ use term_ui::{
     create_scrolling_text_hitbox, render_editable_text, to_hsla, ui_text_size, with_metro_tooltip,
 };
 
+/// Render-time focus facts for caret and selection painting. Captured at the
+/// top of `Render::render` so drawing never trusts stale active-field flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PanelFocus {
+    /// The panel's focus handle currently holds window focus.
+    pub focused: bool,
+    /// The window is OS-active.
+    pub window_active: bool,
+}
+
+impl PanelFocus {
+    #[must_use]
+    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
+        Self {
+            focused: handle.is_focused(window),
+            window_active: window.is_window_active(),
+        }
+    }
+}
+
 /// Dragged Explorer folder/profile row preview.
 #[derive(Clone)]
 pub struct ExplorerDrag {
@@ -83,11 +103,12 @@ impl Panel {
         &self,
         ui: &UiTokens,
         m: &MetroMetrics,
+        panel_focus: PanelFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let focused = self.active_field == ActiveField::Filter;
+        let field_focused = self.active_field == ActiveField::Filter && panel_focus.focused;
         let text = self.state.filter.clone();
-        let display = if text.is_empty() && !focused {
+        let display = if text.is_empty() && !field_focused {
             i18n("Filter sessions").to_string()
         } else {
             text.clone()
@@ -97,10 +118,15 @@ impl Panel {
         let content = render_editable_text(
             &text,
             &display,
-            focused,
+            field_focused && panel_focus.window_active,
             cursor,
-            selection,
-            focused && self.caret_on,
+            Self::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(
+                ActiveField::Filter,
+                panel_focus.focused,
+                panel_focus.window_active,
+                selection,
+            ),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -120,7 +146,7 @@ impl Panel {
             content,
             false,
             viewport,
-            focused.then_some(cursor),
+            field_focused.then_some(cursor),
             move |pos, ev, window, app| {
                 window.focus(&focus, app);
                 down_entity.update(app, |panel, cx| {
@@ -137,7 +163,7 @@ impl Panel {
                     }
                     panel.edit_dragging = ev.click_count < 2;
                     panel.ime_marked = None;
-                    panel.caret_on = true;
+                    panel.reset_caret();
                     cx.notify();
                 });
             },
@@ -155,8 +181,8 @@ impl Panel {
         );
         create_panel_filter_bar(ui)
             .child(
-                create_panel_filter_input("explorer-filter-input", ui, focused)
-                    .when(focused, |el| {
+                create_panel_filter_input("explorer-filter-input", ui, field_focused)
+                    .when(field_focused, |el| {
                         el.child(create_ime_anchor(cx.entity(), self.focus_handle.clone()))
                     })
                     .on_click(cx.listener(|panel, _, window, cx| {
@@ -604,7 +630,12 @@ impl Panel {
     }
 
     /// Render the full-window inline Explorer dialog overlay.
-    pub fn render_dialog_overlay(&self, theme: &MetroTheme, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_dialog_overlay(
+        &self,
+        theme: &MetroTheme,
+        panel_focus: PanelFocus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let ui = theme.ui;
         let Some(dialog) = self.state.dialog.as_ref() else {
             return div().into_any_element();
@@ -659,17 +690,22 @@ impl Panel {
                 )
             }
         };
-        let focused = self.active_field == ActiveField::DialogName;
+        let field_focused = self.active_field == ActiveField::DialogName && panel_focus.focused;
         let text = self.state.name_draft.clone();
         let (anchor, cursor) = self.edit_selection(&text);
         let selection = (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)));
         let content = render_editable_text(
             &text,
             &text,
-            focused,
+            field_focused && panel_focus.window_active,
             cursor,
-            selection,
-            focused && self.caret_on,
+            Self::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(
+                ActiveField::DialogName,
+                panel_focus.focused,
+                panel_focus.window_active,
+                selection,
+            ),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -689,7 +725,7 @@ impl Panel {
             content,
             false,
             viewport,
-            focused.then_some(cursor),
+            field_focused.then_some(cursor),
             move |pos, ev, window, app| {
                 window.focus(&focus, app);
                 down_entity.update(app, |panel, cx| {
@@ -706,7 +742,7 @@ impl Panel {
                     }
                     panel.edit_dragging = ev.click_count < 2;
                     panel.ime_marked = None;
-                    panel.caret_on = true;
+                    panel.reset_caret();
                     cx.notify();
                 });
             },
@@ -766,7 +802,7 @@ impl Panel {
                                             .h(px(26.0))
                                             .px(px(8.0)),
                                         &ui,
-                                        focused,
+                                        field_focused,
                                     )
                                     .overflow_hidden()
                                     .flex()
@@ -774,7 +810,7 @@ impl Panel {
                                     .text_size(ui_text_size(12.0))
                                     .text_color(to_hsla(ui.ink))
                                     .cursor_text()
-                                    .when(focused, |el| {
+                                    .when(field_focused, |el| {
                                         el.child(create_ime_anchor(
                                             cx.entity(),
                                             self.focus_handle.clone(),
@@ -786,7 +822,7 @@ impl Panel {
                                         panel.edit_cursor = panel.state.name_draft.len();
                                         panel.edit_anchor = panel.edit_cursor;
                                         panel.ime_marked = None;
-                                        panel.caret_on = true;
+                                        panel.reset_caret();
                                         cx.notify();
                                     }))
                                     .child(hitbox),
@@ -830,13 +866,14 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let ui = theme.ui;
         let m = theme.metrics;
+        let focus = PanelFocus::new(&self.focus_handle, window);
         let filtered = self.state.tree.filter_profiles(&self.state.filter);
         let active_ids = self.host.active_profile_ids(&*cx);
-        let filter_bar = self.render_filter_bar(&ui, &m, cx);
+        let filter_bar = self.render_filter_bar(&ui, &m, focus, cx);
         let tree_body = div()
             .relative()
             .flex_1()

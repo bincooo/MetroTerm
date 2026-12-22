@@ -44,7 +44,7 @@ pub(super) async fn collect(
                     anyhow::bail!("Remote server omitted file size");
                 }
             } else if attrs.is_symlink() && matches!(mode, ScanMode::Copy) {
-                link_target = Some(super::links::read_target(client, &path).await?);
+                link_target = Some(super::link::read_target(client, &path).await?);
                 let current = client.lstat(path.clone()).await?.attrs;
                 if !super::batch::same_metadata(&attrs, &current) {
                     anyhow::bail!("Remote symbolic link changed during scan");

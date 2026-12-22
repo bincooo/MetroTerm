@@ -226,7 +226,7 @@ async fn run_inner(
         tree.as_ref()
             .is_some_and(|nodes| nodes.iter().any(|node| node.link_target.is_some()))
     }) {
-        Some(super::links::probe(&client, destination.as_deref().expect("copy destination")).await?)
+        Some(super::link::probe(&client, destination.as_deref().expect("copy destination")).await?)
     } else {
         None
     };
@@ -314,7 +314,7 @@ async fn copy_tree(
     target: &str,
     nodes: Vec<super::tree::Node>,
     lease: &SharedSshLease,
-    link_order: Option<super::links::LinkOrder>,
+    link_order: Option<super::link::LinkOrder>,
 ) -> anyhow::Result<()> {
     let mut dirs = Vec::new();
     for node in nodes {
@@ -339,10 +339,10 @@ async fn copy_tree(
             client.mkdir(destination.clone(), initial).await?;
             dirs.push((destination, node.attrs.permissions.unwrap_or(0o700) & 0o777));
         } else if let Some(target) = &node.link_target {
-            if super::links::read_target(client, &node.path).await? != *target {
+            if super::link::read_target(client, &node.path).await? != *target {
                 anyhow::bail!("Remote symbolic link changed; tree copy may be partial");
             }
-            super::links::create(
+            super::link::create(
                 client,
                 link_order.expect("preflight link order"),
                 &destination,

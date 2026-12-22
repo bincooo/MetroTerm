@@ -1,5 +1,5 @@
 //! Simulated standard and OpenSSH argument-order servers for link probing.
-use super::links::{create, probe};
+use super::link::{create, probe};
 use russh_sftp::{
     client::{Config, RawSftpSession},
     protocol::{Attrs, File, FileAttributes, Name, SftpString, Status, StatusCode},

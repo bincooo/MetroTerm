@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 
 use crate::SharedSshLease;
 pub mod batch;
-mod links;
+mod link;
 #[cfg(test)]
 mod links_tests;
 pub mod transfer;

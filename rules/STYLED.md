@@ -220,4 +220,4 @@ let compact_height = design.metrics.compact_control_height;
 
 ## 组件建设与验证
 
-先查 `term-ui` 是否已有合适组件（见 `crates/term-ui/README.md`），其次判断是否提取可复用的视觉外壳，再到调用方实现业务状态与事件；具体流程见 [CODING.md](CODING.md)。新增角色时先检查现有变量，确有必要才在语义层定义，保持主题数据单一来源，补齐 Dark/Light/Gold 和测试，再同步本文。变化必须检查三主题、焦点/悬停/禁用和窄窗口；仅对受影响的行为进行必要 GUI 回归。Wayland、macOS、Windows、不同 DPI 与合成器仍需实机验证。
+先查 `term-ui` 是否已有合适组件（见 `crates/term-ui/README.md`），其次判断是否提取可复用的视觉外壳，再到调用方实现业务状态与事件。新增角色时先检查现有变量，确有必要才在语义层定义，保持主题数据单一来源，补齐 Dark/Light/Gold 和测试，再同步本文。变化必须检查三主题、焦点/悬停/禁用和窄窗口；仅对受影响的行为进行必要 GUI 回归。Wayland、macOS、Windows、不同 DPI 与合成器仍需实机验证。

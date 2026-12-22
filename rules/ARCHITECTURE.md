@@ -37,7 +37,7 @@ Agent 状态检测采用固定上游的规则与清单，显示在打开的会�
 
 ## 2. Rust Workspace 工程化分层（20 个 Crate）
 
-参考 `OxideTerm` 的 **纯领域层 (UI-free Domain Crates) 与 GPUI 视图层解耦** 原则组织为 20 个子 Crate；六个停靠面板（Explorer、Files、Sender、Session、Monitor、Tunnels）各自拥有独立的面板 crate，面板契约、宿主接口与被拒绝方案见 [`docs/adr/202612221200-panel-crates.md`](../docs/adr/202612221200-panel-crates.md)：
+原则组织为 20 个子 Crate；六个停靠面板（Explorer、Files、Sender、Session、Monitor、Tunnels）各自拥有独立的面板 crate：
 
 ```text
 metroterm/
@@ -46,13 +46,7 @@ metroterm/
 ├── .cargo/config.toml                 # Cargo 快捷别名 (cargo app / check-all / test-core / lint)
 ├── Makefile                           # 标准化开发任务入口
 ├── deny.toml                          # cargo-deny 许可证与依赖合规审计策略
-├── rules/CODING.md                    # 项目开发规则与用户明确约束
 ├── .github/workflows/ci.yml           # Ubuntu / macOS / Windows 多平台 CI 流水线
-├── docs/
-│   ├── ARCHITECTURE.md                # alacritty_terminal 线程模型与 GPUI 渲染管线文档
-│   ├── DESIGN_TOKENS.md               # Metro 0px 设计规范与 Dark/Light/Gold 色板字典
-│   ├── adr/                           # 架构决策记录（面板 crate 架构等）
-│   └── previews/                      # 三套主题的矢量预览图（随仓库提供）
 └── crates/
     ├── term-theme/                    # Metro 尺寸、主题语义 token 和终端色板（不依赖 GPUI）
     ├── term-i18n/                     # 英文 key → 中文的翻译目录、旧文案迁移桥及语言回退
@@ -76,23 +70,19 @@ metroterm/
     └── term-app/                      # `metroterm` 二进制入口：组装完整 GPUI 桌面工作台、面板注册表、快捷键动作与无头自检模式
 ```
 
-**工作台代码组织：** `term-app/src/shell/mod.rs` 保留 `Workbench` 本体、共享类型和模块声明，根视图在 `render.rs`，生命周期与持久化在 `lifecycle/`（`mod.rs`、`persist.rs`）；`chrome/` 放窗口、菜单、弹层、输入、滚动条与状态栏，`layout/` 放四区几何、分割、dock 与 focus，六个面板的 Host 实现分别在 `explorer/`、`files/`、`sender/`、`session/`、`monitor/`、`tunnels/`（主题、锁定状态、状态栏与关闭弹层等共用服务在 `panel_host.rs`），Snippets 渲染在 `snippets.rs`，其余按功能域放在 `sessions/`、`terminal/`、`mcp/`、`settings/`、`dialogs/`，`lock.rs`、`agent.rs` 各自独立；`panel_plugins/` 实现 `PanelPlugin`/`PanelRegistry`，六个面板实体共用一个泛型适配器；应用内弹层与原生弹出窗口共用同一份菜单数据和动作，各自只负责样式与点击分发；单行输入框的键盘与输入法编辑统一在 `term-ui`（`TextEdit`、`ImeTextField`）；GUI 测试在 `gui_tests/`，单元测试在 `tests.rs`。`chrome`、`layout` 与 `Workbench` 通过面板 crate 的公开入口或 `Host` 回调路由面板动作、菜单和弹层，不直接读写面板专属状态字段。按职责调整时保持行为及公共接口；函数和排除测试后的文件长度由 agent 依据 `rules/CODING.md` 自行判断。`bash scripts/tests/test-ssh-gui-lifecycle.sh` 使用隔离 X11 和受控 SSH 服务验证锁屏/关标签敏感提示清理及多标签连接复用。
+**工作台代码组织：** `term-app/src/shell/mod.rs` 保留 `Workbench` 本体、共享类型和模块声明，根视图在 `render.rs`，生命周期与持久化在 `lifecycle/`（`mod.rs`、`persist.rs`）；`chrome/` 放窗口、菜单、弹层、输入、滚动条与状态栏，`layout/` 放四区几何、分割、dock 与 focus，六个面板的薄适配器与 Host 实现分别在 `explorer/`、`files/`、`sender/`、`session/`、`monitor/`、`tunnels/`，Snippets 渲染在 `snippets.rs`，其余按功能域放在 `sessions/`、`terminal/`、`mcp/`、`settings/`、`dialogs/`，`lock.rs`、`agent.rs` 各自独立；`panel_plugins/` 实现 `PanelPlugin`/`PanelRegistry`；GUI 测试在 `gui_tests/`，单元测试在 `tests.rs`。`chrome`、`layout` 与 `Workbench` 通过面板 crate 的公开入口或 `Host` 回调路由面板动作、菜单和弹层，不直接读写面板专属状态字段。按职责调整时保持行为及公共接口；函数和排除测试后的文件长度由 agent 自行判断。
 
 **依赖方向：** `term-app` 组装各层并依赖六个面板 crate；面板 crate（`term-explorer`、`term-files`、`term-sender`、`term-session`、`term-monitor`、`term-tunnels`）只依赖 `term-panel-api`、`term-core`、`term-theme`、`term-ui`、`term-i18n`、`term-util` 等下层 crate，不依赖 `term-app`，各自定义 `Host` trait 由应用适配器实现。`term-workspace` 保留 dock、布局、几何等共享模型并依赖 `term-panel-api` 引用 `DockPanelView`；`term-core` 保留共享会话与隧道运行时领域，不再包含 Explorer 树或隧道配置模型。`term-terminal` 负责 GPUI 终端渲染和查找栏文案，`term-ui` 负责通用视觉组件，二者复用 `term-theme`；终端和应用层按需使用 `term-i18n`，通用 UI 不处理业务翻译；`term-vt` / `term-core`、锁、日志、Agent、MCP 与布局模块提供领域能力。`term-i18n` 提供不依赖 GPUI 的语言目录；翻译只作用于应用拥有的界面文案，不修改会话名、文件名或终端数据。
 
-**UI 组织与设计：** `term-ui` 的 `design.rs` 定义公共语义颜色和尺寸变量，从 `term-theme::UiTokens` 解析三主题配色；表单、下拉、按钮、弹窗、徽标和紧凑阴影等组件已接入，其他工作台定制色仍使用原 `UiTokens`，尚未全部迁移。设计说明及自动校验的完整变量表见 [`rules/STYLED.md`](STYLED.md)，表中以纯文本列出可复制的三主题色值，新组件复用流程见 [`rules/CODING.md`](CODING.md)。`term-ui` 按 `button.rs`、`dialog.rs`、`form.rs`、`menu.rs`、`tooltip.rs` 和 `icons.rs` 分层，应用持有业务事件；`term-terminal` 不再中转通用 UI 接口。参考 Ant Design 的一致性、亲密性、对齐、按钮层次和即时反馈，在保留 Metro 直角和紧凑尺寸的前提下统一弹窗分组间距、提升表单提示字号，并为删除确认使用清晰的危险操作样式。具体适配、边界和未覆盖的无障碍工作见 [`term-ui/README.md`](../crates/term-ui/README.md)。 工作台原生和内嵌菜单共用 `term-ui` 菜单面板、行与分隔线样式及尺寸；定位、状态和动作仍由工作台负责。终端边栏按物理输出行显示时间戳，软换行续行不重复显示逻辑行号；尚未观察到输出时间的行显示 `--:--:--`，不推测历史时间。选中行的高亮从时间戳/行号栏连续延伸到终端画布，终端底部保留少量留白。公共对话框复用标题栏样式与类别标签，同时保留原生拖动和内嵌标题栏的不同交互。
+**UI 组织与设计：** `term-ui` 的 `design.rs` 定义公共语义颜色和尺寸变量，从 `term-theme::UiTokens` 解析三主题配色；表单、下拉、按钮、弹窗、徽标和紧凑阴影等组件已接入，其他工作台定制色仍使用原 `UiTokens`，尚未全部迁移。设计说明及自动校验的完整变量表见 [`rules/STYLED.md`](STYLED.md)，表中以纯文本列出可复制的三主题色值。`term-ui` 按 `button.rs`、`dialog.rs`、`form.rs`、`menu.rs`、`tooltip.rs` 和 `icons.rs` 分层，应用持有业务事件；`term-terminal` 不再中转通用 UI 接口。参考 Ant Design 的一致性、亲密性、对齐、按钮层次和即时反馈，在保留 Metro 直角和紧凑尺寸的前提下统一弹窗分组间距、提升表单提示字号，并为删除确认使用清晰的危险操作样式。具体适配、边界和未覆盖的无障碍工作见 [`term-ui/README.md`](../crates/term-ui/README.md)。 工作台原生和内嵌菜单共用 `term-ui` 菜单面板、行与分隔线样式及尺寸；定位、状态和动作仍由工作台负责。终端边栏按物理输出行显示时间戳，软换行续行不重复显示逻辑行号；尚未观察到输出时间的行显示 `--:--:--`，不推测历史时间。选中行的高亮从时间戳/行号栏连续延伸到终端画布，终端底部保留少量留白。公共对话框复用标题栏样式与类别标签，同时保留原生拖动和内嵌标题栏的不同交互。
 
 ---
 
 ## 3. 三套内置 Metro 配色主题 (Dark / Light / Gold)
 
 - **`Dark`（默认深色）**：深色界面与 `#161616` 终端底色，终端光标使用 `#dedede`；数字采用紫色、时间采用绿色，Shell 指定的绿色可执行文件及青色链接等 ANSI 颜色保持生效。
-- **`Light`（原版浅色）**：参照 `bincooo/MetroTerm` 的 `colors.css` 和终端 `scheme.ts`，使用 `#fafafa` 终端与面板、`#e8e8e8` 窗口栏，使用深灰色终端光标 `#333333`、原版橙色图标、绿色状态色及 ANSI 色。原生组件使用相应语义色近似原版。
+- **`Light`（原版浅色）**：使用 `#fafafa` 终端与面板、`#e8e8e8` 窗口栏，使用深灰色终端光标 `#333333`、原版橙色图标、绿色状态色及 ANSI 色。原生组件使用相应语义色近似原版。
 - **`Gold`（黑金主题）**：`#171614` 暖黑侧栏、`#141310` 终端底色、激活终端标签顶部 `2px` `#d9b45a` 金色强调条，强调条带有一道周期约 4.5 秒的流光动画，光晕在亮带中心两侧对称扩散（`term-ui/motion.rs`，使用场景级精灵位移动画，仅首次绘制、后续帧不重绘窗口和终端网格；遵循系统 `reduce_motion` 时显示静态帧）；顶部菜单栏背景为 `#352b19`→`#211a0f` 上亮下深的静态渐变（仅金色主题生效，Dark/Light 保持纯色）。
-
-| Light Theme | Gold Theme |
-| :---: | :---: |
-| ![MetroTerm Light](../docs/previews/metroterm-light.svg) | ![MetroTerm Gold](../docs/previews/metroterm-gold.svg) |
 
 ---
 
@@ -101,8 +91,6 @@ metroterm/
 终端右键菜单图标与其他工作台菜单共用 Metro 图标资源、14px 尺寸及主题色；终端正文右键菜单按复制／粘贴、查找、清屏、选区与输出保存、会话操作和分屏分组，保留图标列、快捷键和不可用状态；保存及会话操作针对右键所在的终端。菜单根据文本测宽，并在屏幕空间不足时限制到可用高度、支持滚动，滚动到末尾时仍保持与其他菜单一致的边缘留白；Linux X11 已验证菜单交互和窄／矮窗口，其他平台与极小显示器仍需实机检查。
 
 View 不再列出左右及底部面板开关，Mode 不再列出主题切换；面板快捷键和首选项中的主题设置仍可使用。Tools 的隧道入口排在最后。关于窗口按版本、后端、运行环境、终端、会话类型和设置目录展示本项目实际信息：当前真实连接为本地 Shell、SSH 直连、原始 TCP、实验性 Telnet 和串口。版本由 workspace 清单统一提供，目前为 `0.0.1`。
-
-本版本号低于之前构建的 `0.1.0`；从已安装的 `0.1.0` 切换到 `0.0.1` 属于包管理器意义上的降级，可能需要显式允许降级。配置目录和文件格式未因版本号变化迁移。
 
 ---
 

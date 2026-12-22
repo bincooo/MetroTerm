@@ -16,7 +16,7 @@ GPUI 通用视觉组件与设计原语；只依赖 `gpui` 和 `term-theme`，不
 - `menu.rs`：紧凑菜单行、带对齐图标与快捷键的行、滚动内容容器以及分隔线的视觉外壳；弹层定位、禁用逻辑、快捷键和菜单动作由调用方负责。
 - `motion.rs`：参考 [gpui-motion](https://github.com/tecwds/gpui-motion) 设计的通用动画原语，适配本项目 vendored `gpui-pre`（不依赖 `gpui-component`）。`loop_motion` 用 `Animation::repeat_synced` 把循环相位锁到应用共享时钟，`light_sweep_bar` 提供自带裁剪的流光条（金色主题标签顶边使用），并遵循 GPUI 内置的 `reduce_motion` 静态帧回退。`light_sweep_bar` 将光带栅格化为一次性的 SVG 精灵并用场景级 `TimedTransformation` 平移，后续帧只呈现已有场景、不重绘视图；光带从裁剪区左侧外起步，SVG 额外带一段透明尾部，既保证从左侧平滑滑入，也避免初始位姿完全在裁剪区外而被 GPUI 剔除（被剔除的精灵不会注册动画）。`shimmer_text` 提供文字流光（会话面板里工作中的 Agent 名称使用）：按字素着色，只改颜色不改布局，高亮带每 2 秒自左向右扫过一次、限 30fps，`reduce_motion` 下停在不带高亮的首帧。`loop_motion` 循环会每帧重绘整个窗口，`shimmer_text` 同样在挂载期间持续重绘视图，不要在空闲界面常驻挂载。元素 ID 必须稳定且在同级唯一。
 - `tooltip.rs`：延迟提示、元数据提示及清理。
-- `icons.rs`：嵌入的 Metro SVG 图标注册表、GPUI AssetSource 和渲染入口；资源位于 `assets/icons/`。
+- `icon.rs`：嵌入的 Metro SVG 图标注册表、GPUI AssetSource 和渲染入口；资源位于 `assets/icons/`。
 
 弹窗按钮与表单文字由原生 GPUI 实现；按钮提供焦点、键盘激活与无障碍角色，具体动作由调用方负责。Linux 下可运行 `bash scripts/tests/test-native-controls-gui.sh` 验证键盘及首选项鼠标操作（需 Xvfb、openbox、xdotool）。
 

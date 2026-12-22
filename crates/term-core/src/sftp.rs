@@ -16,7 +16,7 @@ use crate::SharedSshLease;
 pub mod batch;
 mod link;
 #[cfg(test)]
-mod links_tests;
+mod link_tests;
 pub mod transfer;
 mod tree;
 

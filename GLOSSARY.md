@@ -51,5 +51,5 @@ _Avoid_: 新代码再引入第四种叫法
 _Avoid_: 将 `term-explorer` 与文件浏览混为一谈
 
 **draft**：
-“会话草稿”概念分三层且均有合理归属：`term-core/draft.rs`（`SessionDraft` 纯校验）、`term-app/src/shell/draft_state.rs`（`DraftState` UI 状态）、`shell/dialogs/connection/draft.rs`（Workbench 提交方法）。分层保留，不合并。
+“会话草稿”概念分三层且均有合理归属：`term-core/draft.rs`（`SessionDraft` 纯校验）、`term-app/src/shell/draft_state.rs`（`DraftState` UI 状态）、`shell/dialog/connection/draft.rs`（Workbench 提交方法）。分层保留，不合并。
 _Avoid_: 三处再各自演化出不同叫法

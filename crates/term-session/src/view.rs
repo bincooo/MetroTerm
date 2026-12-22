@@ -373,7 +373,7 @@ impl Panel {
                                             el.child(shimmer_text(
                                                 ("open-sess-agent-name", idx),
                                                 agent.name,
-                                                to_hsla(ui.ink_active),
+                                                to_hsla(ui.agent_ink),
                                             ))
                                         } else {
                                             el.child(agent.name)

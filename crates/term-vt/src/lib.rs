@@ -1,14 +1,14 @@
 //! Transport-independent terminal snapshots and Alacritty-backed engine.
 
 pub mod alacritty;
-mod highlights;
-mod links;
+mod highlight;
+mod link;
 pub mod media;
 mod recent;
 mod search_view;
 pub use alacritty::{EventProxy, TerminalEmulator, event_channel};
-pub use highlights::{KeywordKind, KeywordMatch};
-pub use links::{VtLink, safe_web_url};
+pub use highlight::{KeywordKind, KeywordMatch};
+pub use link::{VtLink, safe_web_url};
 pub use recent::RecentText;
 pub use search_view::VtSearchState;
 

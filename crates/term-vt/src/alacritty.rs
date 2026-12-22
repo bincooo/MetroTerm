@@ -1,8 +1,8 @@
 //! Alacritty terminal engine and session adapter.
 
 mod adapter;
-mod events;
-mod images;
+mod event;
+mod image;
 mod input;
 mod metadata;
 mod search;
@@ -10,7 +10,7 @@ mod selection;
 mod snapshot;
 mod text;
 pub use adapter::TerminalEmulator;
-pub use events::{EventProxy, event_channel};
+pub use event::{EventProxy, event_channel};
 pub use text::extract_abs_selection;
 
 use std::sync::Arc;
@@ -61,7 +61,7 @@ pub struct AlacrittyCore {
     image_framer: crate::media::ImageFramer,
     kitty_gate: crate::media::KittyGate,
     graphics_controls: crate::media::GraphicsControls,
-    images: images::ImageStore,
+    images: image::ImageStore,
     search: Option<search::SearchWorker>,
     max_scrollback: usize,
     last_mouse_motion: Option<(u32, u32, Option<crate::VtMouseButton>, crate::VtModifiers)>,
@@ -103,7 +103,7 @@ impl AlacrittyCore {
             image_framer: crate::media::ImageFramer::default(),
             kitty_gate: crate::media::KittyGate::default(),
             graphics_controls: crate::media::GraphicsControls::default(),
-            images: images::ImageStore::default(),
+            images: image::ImageStore::default(),
             search: None,
             max_scrollback: max_scrollback.min(200_000),
             last_mouse_motion: None,
@@ -124,7 +124,7 @@ impl AlacrittyCore {
                             effects.cwd_changed = Some(cwd);
                         }
                         if self.graphics_controls.observe(&data) {
-                            self.images = images::ImageStore::default();
+                            self.images = image::ImageStore::default();
                             let _ = self.kitty_gate.discard();
                         }
                         let mouse_modes = alacritty_terminal::term::TermMode::MOUSE_MODE

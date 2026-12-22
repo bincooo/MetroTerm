@@ -6,7 +6,7 @@ pub mod button;
 pub mod design;
 pub mod dialog;
 pub mod form;
-pub mod icons;
+pub mod icon;
 pub mod ime;
 pub mod menu;
 pub mod motion;
@@ -15,7 +15,7 @@ pub mod scrollbar;
 pub mod select_scroll;
 pub mod status;
 pub mod table;
-pub mod tabs;
+pub mod tab;
 pub(crate) mod text_edit;
 pub mod tooltip;
 pub use button::{
@@ -48,7 +48,7 @@ pub use form::{
     create_select_trigger_configured, create_select_value, create_settings_fieldset, create_switch,
     number_stepper_arrow_color, number_stepper_colors, render_form_text, render_number_value,
 };
-pub use icons::{IconAssets, IconName, create_icon, icon};
+pub use icon::{IconAssets, IconName, create_icon, icon};
 pub use ime::{ImeTextField, clamped_caret_bounds, create_ime_anchor, estimated_text_width};
 pub use menu::{
     METRO_MENU_ICON_SIZE, METRO_MENU_PANEL_BORDER, METRO_MENU_PANEL_PADDING, METRO_MENU_ROW_HEIGHT,
@@ -73,7 +73,7 @@ pub use table::{
     MetroTableColumn, create_table_cell, create_table_header, create_table_header_cell,
     create_table_resizer, create_table_row,
 };
-pub use tabs::{create_tab_bar, create_tab_close_button, create_tab_item, create_tab_title};
+pub use tab::{create_tab_bar, create_tab_close_button, create_tab_item, create_tab_title};
 pub use text_edit::{
     EditableTextColors, ImeEdit, TextEdit, byte_to_utf16, clamp_selection, commit_ime_edit,
     ime_replacement_range, line_end, line_start, next_grapheme, next_word, previous_grapheme,

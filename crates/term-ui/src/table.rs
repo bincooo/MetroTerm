@@ -9,7 +9,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{Div, ElementId, InteractiveElement, ParentElement, Pixels, Styled, div, px};
 use term_theme::UiTokens;
 
-use crate::icons::{IconName, create_icon};
+use crate::icon::{IconName, create_icon};
 use crate::to_hsla;
 use crate::tooltip::with_metro_tooltip;
 

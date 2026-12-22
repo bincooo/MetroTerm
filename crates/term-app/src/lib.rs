@@ -10,5 +10,5 @@ pub mod single_instance;
 
 /// 应用与所有 GPUI 测试窗口共用的图标资源入口。
 pub fn desktop_application() -> gpui::Application {
-    gpui_platform::application().with_assets(term_ui::icons::IconAssets)
+    gpui_platform::application().with_assets(term_ui::icon::IconAssets)
 }

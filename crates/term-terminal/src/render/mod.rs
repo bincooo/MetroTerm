@@ -4,13 +4,13 @@ use gpui::{Font, Hsla, Pixels, Rgba};
 use term_vt::SharedTerm;
 
 use self::cell::{CursorStyle, RowOverlay};
-use self::colors::PaintColors;
+use self::color::PaintColors;
 
 pub mod cell;
-pub mod colors;
+pub mod color;
 pub mod element;
 pub mod glyph;
-pub mod images;
+pub mod image;
 pub mod input;
 
 /// A grey ghost suggestion painted after the typed input line.
@@ -71,7 +71,7 @@ pub struct RenderFrame {
     /// region of a shared texture, as Unicode placeholders do). The element
     /// fills these once it knows the laid-out [`element::CellGeom`] and paints
     /// each layer at the same point in the pass as the legacy canvas.
-    pub images: Vec<images::ImagePlacement>,
+    pub images: Vec<image::ImagePlacement>,
     /// Inline ghost suggestion painted after the typed prompt input line.
     pub ghost: Option<GhostGlyphs>,
 }

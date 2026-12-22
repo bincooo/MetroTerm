@@ -1397,7 +1397,7 @@ impl TerminalView {
             cursor_fill: to_hsla(self.theme.terminal.cursor.with_alpha(0xe8)),
             cursor_style_override,
             active_for_blink: self.active_for_blink,
-            colors: render::colors::PaintColors::from_theme(&self.theme),
+            colors: render::color::PaintColors::from_theme(&self.theme),
             term: self.session.term_handle(),
             overlays,
             rows,
@@ -1425,14 +1425,14 @@ impl TerminalView {
     /// Place this frame's images for the element's laid-out cell geometry.
     ///
     /// `VtImage::viewport_row`/`viewport_col` are already viewport-relative, so
-    /// [`render::images::image_bounds`] maps them straight onto the grid (do not
+    /// [`render::image::image_bounds`] maps them straight onto the grid (do not
     /// use the absolute-scrollback `image_rect` here).
     #[must_use]
     pub fn image_placements(
         &self,
         geom: &render::element::CellGeom,
         scale_factor: f32,
-    ) -> Vec<render::images::ImagePlacement> {
+    ) -> Vec<render::image::ImagePlacement> {
         self.snapshot
             .images
             .iter()
@@ -1440,7 +1440,7 @@ impl TerminalView {
                 let texture = self.image_cache.get(&image.pixels.generation)?;
                 let texture_size = texture.size(0);
                 let (dest, whole) =
-                    render::images::image_dest_and_source(render::images::ImagePlacementInput {
+                    render::image::image_dest_and_source(render::image::ImagePlacementInput {
                         geom,
                         image,
                         cell_width_px: self.snapshot.size.cell_width_px,
@@ -2806,11 +2806,11 @@ impl Render for TerminalView {
         // of texels) can only touch a copy of the image's own edge, never the
         // atlas gutter, which would grey out the edge row and column.
         let upload = |pixels: &term_vt::media::VtImagePixels| {
-            let (padded_w, padded_h, padded) = render::images::pad_bgra_for_atlas(
+            let (padded_w, padded_h, padded) = render::image::pad_bgra_for_atlas(
                 pixels.width,
                 pixels.height,
                 &pixels.bgra,
-                render::images::ATLAS_PADDING_RING,
+                render::image::ATLAS_PADDING_RING,
             )?;
             let buffer = image::RgbaImage::from_raw(padded_w, padded_h, padded)?;
             Some(Arc::new(gpui::RenderImage::new(vec![image::Frame::new(

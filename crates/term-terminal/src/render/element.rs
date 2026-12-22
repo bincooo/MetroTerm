@@ -23,12 +23,12 @@ use term_vt::media::VtImageLayer;
 use term_vt::{ScrollCommand, TerminalGridSize};
 
 use super::cell::{CursorStyle, GridSnapshot, RenderCell, UnderlineKind, build_grid};
-use super::colors::{PaintColors, dim_fg};
+use super::color::{PaintColors, dim_fg};
 use super::glyph::{
     GlyphStyle, RowSeg, fit_height_scale, fit_scale, icon_fit, is_icon, lends_to_icon, seg_budget,
     segment_row,
 };
-use super::images::paint_images;
+use super::image::paint_images;
 use super::{GhostGlyphs, RenderFrame};
 use crate::TerminalView;
 

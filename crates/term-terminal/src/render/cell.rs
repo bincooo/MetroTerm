@@ -11,7 +11,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, Rgb};
 use gpui::Hsla;
 use term_vt::SharedTerm;
 
-use super::colors::{PaintColors, dim_fg, resolve};
+use super::color::{PaintColors, dim_fg, resolve};
 
 /// Resting OSC 8 decoration alpha, matching tty7's faint dotted underline.
 const HELD_BACK_LINK_ALPHA: f32 = 0.45;

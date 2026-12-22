@@ -28,6 +28,7 @@ fn hidden_agent_turn_becomes_done_and_restoring_marks_it_idle() {
         bridge,
     )
     .unwrap();
+    let (tx, rx) = mpsc::channel();
     let gui_result = run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -46,8 +47,6 @@ fn hidden_agent_turn_becomes_done_and_restoring_marks_it_idle() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let (tx, rx) = mpsc::channel();
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 let session = wb.tabs[0].primary_view.read(cx).session.clone();
                 match *phase {

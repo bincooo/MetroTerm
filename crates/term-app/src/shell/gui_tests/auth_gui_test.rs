@@ -16,6 +16,18 @@ fn ssh_pending_prompts_are_cleared_on_lock_and_tab_close() {
         show: true,
         ..Default::default()
     };
+    let mut profile = ConnectionProfile::local_default();
+    profile.id = "ssh-lock-fixture".into();
+    profile.name = "SSH lock fixture".into();
+    profile.transport = TransportKind::Ssh;
+    profile.host = "127.0.0.1".into();
+    profile.port = port;
+    profile.username = "mfa".into();
+    profile.shell = None;
+    profile.initial_cwd = None;
+    let mut phase = 0;
+    let mut fallback_probed = false;
+    let mut cancelled_session: Option<TerminalSessionHandle> = None;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -28,19 +40,6 @@ fn ssh_pending_prompts_are_cleared_on_lock_and_tab_close() {
         "timed out waiting for SSH GUI phases".to_owned(),
         None,
         move |_, app, handle| {
-            let mut profile = ConnectionProfile::local_default();
-            profile.id = "ssh-lock-fixture".into();
-            profile.name = "SSH lock fixture".into();
-            profile.transport = TransportKind::Ssh;
-            profile.host = "127.0.0.1".into();
-            profile.port = port;
-            profile.username = "mfa".into();
-            profile.shell = None;
-            profile.initial_cwd = None;
-            let mut phase = 0;
-            let mut fallback_probed = false;
-            let mut cancelled_session: Option<TerminalSessionHandle> = None;
-
             let step = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 if !fallback_probed => {
@@ -161,6 +160,20 @@ fn ssh_tabs_share_connection_and_close_independently() {
         show: true,
         ..Default::default()
     };
+    let mut profile = ConnectionProfile::local_default();
+    profile.id = "gui-ssh-shared".into();
+    profile.name = "Shared SSH fixture".into();
+    profile.transport = TransportKind::Ssh;
+    profile.host = "127.0.0.1".into();
+    profile.port = port;
+    profile.username = "test".into();
+    profile.ssh_auth = SshAuthPreference::Password;
+    profile.shell = None;
+    profile.initial_cwd = None;
+    let mut phase = 0;
+    let mut first: Option<TerminalSessionHandle> = None;
+    let mut second: Option<TerminalSessionHandle> = None;
+    let mut stable_ticks = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -173,21 +186,6 @@ fn ssh_tabs_share_connection_and_close_independently() {
         "timed out waiting for shared SSH GUI phases".to_owned(),
         None,
         move |_, app, handle| {
-            let mut profile = ConnectionProfile::local_default();
-            profile.id = "gui-ssh-shared".into();
-            profile.name = "Shared SSH fixture".into();
-            profile.transport = TransportKind::Ssh;
-            profile.host = "127.0.0.1".into();
-            profile.port = port;
-            profile.username = "test".into();
-            profile.ssh_auth = SshAuthPreference::Password;
-            profile.shell = None;
-            profile.initial_cwd = None;
-            let mut phase = 0;
-            let mut first: Option<TerminalSessionHandle> = None;
-            let mut second: Option<TerminalSessionHandle> = None;
-            let mut stable_ticks = 0;
-
             let step = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 => {

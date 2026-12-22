@@ -39,6 +39,7 @@ fn preferences_apply_persist_and_restore_round_trip() {
     let valid_path = valid.display().to_string();
     let invalid_path = invalid.display().to_string();
     let home_for_test = home.clone();
+    let mut phase = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -56,8 +57,6 @@ fn preferences_apply_persist_and_restore_round_trip() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             let r = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 let alive = wb.tabs[0].primary_view.read(cx).session.is_alive();
                 if !(window.is_visible() && alive) {
@@ -587,6 +586,8 @@ fn editable_font_popup_closes_when_the_settings_list_scrolls() {
     use gpui::InputEvent;
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut phase = 0;
+    let mut ticks = 0;
     run_gui_phases(
         250,
         Duration::from_millis(100),
@@ -608,9 +609,6 @@ fn editable_font_popup_closes_when_the_settings_list_scrolls() {
         "editable font popup scroll test timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut ticks = 0;
-
             let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -724,6 +722,7 @@ fn font_dropdown_scrollbar_responds_to_wheel_and_thumb_drag() {
     use gpui::InputEvent;
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut ticks = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -745,8 +744,6 @@ fn font_dropdown_scrollbar_responds_to_wheel_and_thumb_drag() {
         "font scrollbar timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-
             if (3..=6).contains(&*phase) || *phase == 51 || *phase == 52 {
                 let popup = app.update(|cx| {
                     cx.windows()
@@ -982,6 +979,7 @@ fn font_dropdown_scrollbar_responds_to_wheel_and_thumb_drag() {
 fn editable_font_selects_save_cancel_clear_and_restore() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut ticks = 0;
     run_gui_phases(
         300,
         Duration::from_millis(100),
@@ -1003,8 +1001,6 @@ fn editable_font_selects_save_cancel_clear_and_restore() {
         "timeout".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 let click = |wb: &Workbench,
                              cx: &mut Context<Workbench>,
@@ -1260,6 +1256,7 @@ fn editable_font_selects_save_cancel_clear_and_restore() {
 fn scrollback_number_wheel_edit_step_and_save() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut ticks = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -1281,8 +1278,6 @@ fn scrollback_number_wheel_edit_step_and_save() {
         "timeout".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 let number_text = |wb: &Workbench| {
                     wb.number_draft
@@ -1709,6 +1704,8 @@ fn window_opacity_preview_cancel_save_and_ligatures_switch() {
     use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut ticks = 0;
+    let mut old_ligatures = false;
     run_gui_phases(
         220,
         Duration::from_millis(100),
@@ -1730,9 +1727,6 @@ fn window_opacity_preview_cancel_save_and_ligatures_switch() {
         "opacity and switch GUI timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-            let mut old_ligatures = false;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 let opacity_property = || -> Result<u32, String> {
                     let id = match HasWindowHandle::window_handle(window)

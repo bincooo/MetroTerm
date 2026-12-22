@@ -5,6 +5,8 @@ use super::*;
 #[ignore = "requires isolated X11 and controlled zenity"]
 fn ansi_save_from_text_context_captures_retained_terminal() {
     let output = std::path::PathBuf::from(std::env::var_os("METROTERM_TEST_EXPORT_PATH").unwrap());
+    let mut phase = 0;
+    let mut locked_ticks = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -20,9 +22,6 @@ crate::actions::register_keybindings(app);
         "timed out waiting for export".to_owned(),
         None,
                 move |_, app, handle| {
-
-            let mut phase = 0;
-            let mut locked_ticks = 0;
 
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                         let tab = wb.tabs.first().ok_or("missing initial tab")?;

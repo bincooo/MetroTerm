@@ -88,6 +88,7 @@ fn all_targets_continue_in_background_workspace_without_sending_to_new_workspace
 #[test]
 #[ignore = "requires isolated X11 and a real local PTY"]
 fn stopped_old_run_and_reconnected_session_never_receive_delayed_chunks() {
+    let mut wait = None;
     run_gui_phases(
         180,
         Duration::from_millis(100),
@@ -101,8 +102,6 @@ fn stopped_old_run_and_reconnected_session_never_receive_delayed_chunks() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut wait = None;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 let view = wb.tabs[0].primary_view.clone();
                 match *phase {
@@ -164,6 +163,7 @@ fn stopped_old_run_and_reconnected_session_never_receive_delayed_chunks() {
 #[test]
 #[ignore = "requires isolated X11 and real PTYs"]
 fn character_mode_targets_only_selected_session_without_implicit_enter() {
+    let mut start = None;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -177,8 +177,6 @@ fn character_mode_targets_only_selected_session_without_implicit_enter() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut start = None;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match *phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -498,6 +496,7 @@ fn sender_broadcasts_to_local_and_real_ssh_and_stops_on_reconnect() {
         .parse()
         .unwrap();
     let username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
+    let mut start = None;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -511,8 +510,6 @@ fn sender_broadcasts_to_local_and_real_ssh_and_stops_on_reconnect() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut start = None;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match *phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -593,6 +590,7 @@ fn sender_broadcasts_to_local_and_real_ssh_and_stops_on_reconnect() {
 #[test]
 #[ignore = "requires isolated X11, a window manager and xdotool"]
 fn sender_number_wheel_only_changes_focused_field() {
+    let mut ticks = 0;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -610,8 +608,6 @@ fn sender_number_wheel_only_changes_focused_field() {
         "sender number wheel timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 let click = |x: f32, y: f32, button: &str| -> Result<(), String> {
                     let origin = window.bounds().origin;

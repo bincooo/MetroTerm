@@ -44,6 +44,8 @@ fn proxy_profile_creates_live_session_and_exchanges_bytes() {
         show: true,
         ..Default::default()
     };
+    let mut phase = 0;
+    let mut session: Option<TerminalSessionHandle> = None;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -56,9 +58,6 @@ fn proxy_profile_creates_live_session_and_exchanges_bytes() {
         "timed out waiting for Proxy GUI session".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut session: Option<TerminalSessionHandle> = None;
-
             let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match phase {
                     0 => {
@@ -289,6 +288,8 @@ fn global_proxy_profile_inherits_without_direct_fallback() {
         show: true,
         ..Default::default()
     };
+    let mut phase = 0;
+    let mut session: Option<TerminalSessionHandle> = None;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -301,9 +302,6 @@ fn global_proxy_profile_inherits_without_direct_fallback() {
         "timed out waiting for Proxy GUI session".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut session: Option<TerminalSessionHandle> = None;
-
             let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match phase {
                     0 => {
@@ -433,6 +431,8 @@ fn authenticated_proxy_profile_prompts_and_exchanges_bytes() {
         show: true,
         ..Default::default()
     };
+    let mut phase = 0;
+    let mut session: Option<TerminalSessionHandle> = None;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -447,9 +447,6 @@ crate::actions::register_keybindings(app);
         "timed out waiting for Proxy GUI session".to_owned(),
         None,
                 move |_, app, handle| {
-
-            let mut phase = 0;
-            let mut session: Option<TerminalSessionHandle> = None;
 
             let step = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                         match phase {
@@ -1373,6 +1370,7 @@ fn invalid_session_fields_are_not_saved_or_connected() {
 fn global_proxy_password_saves_to_keyring_and_restores_without_plaintext() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut started = false;
     run_gui_phases(
         250,
         Duration::from_millis(100),
@@ -1386,8 +1384,6 @@ fn global_proxy_password_saves_to_keyring_and_restores_without_plaintext() {
         "global proxy save timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut started = false;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 if !started {
                     wb.layout.active_modal = Some(ActiveModal::ProxySettings);
@@ -1478,6 +1474,8 @@ fn global_proxy_password_saves_to_keyring_and_restores_without_plaintext() {
 fn global_proxy_scrollbar_and_fixed_footer_support_mouse() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut ticks = 0;
+    let mut footer = None;
     run_gui_phases(
         300,
         Duration::from_millis(100),
@@ -1499,9 +1497,6 @@ fn global_proxy_scrollbar_and_fixed_footer_support_mouse() {
         "proxy scroll GUI timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-            let mut footer = None;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match *phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -1779,6 +1774,8 @@ fn global_proxy_without_remember_saves_account_but_not_password() {
 fn global_proxy_empty_host_focus_and_no_proxy_clears_focus() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut phase = 0;
+    let mut wait = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -1792,9 +1789,6 @@ fn global_proxy_empty_host_focus_and_no_proxy_clears_focus() {
         "proxy focus GUI timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut wait = 0;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match phase {
                     0 => {

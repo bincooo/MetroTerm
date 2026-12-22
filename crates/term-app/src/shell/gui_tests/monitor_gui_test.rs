@@ -170,6 +170,8 @@ fn remote_monitor_isolated_across_pause_switch_disconnect_and_reconnect() {
         .parse()
         .unwrap();
     let username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
+    let mut ticks = 0;
+    let mut old_history = 0;
     run_gui_phases(
         300,
         Duration::from_millis(100),
@@ -183,9 +185,6 @@ fn remote_monitor_isolated_across_pause_switch_disconnect_and_reconnect() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-            let mut old_history = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match *phase {
                     0 => {
@@ -451,6 +450,8 @@ fn remote_process_signal_confirmation_and_stale_identity() {
 #[test]
 #[ignore = "requires X11 window manager with minimize and restore"]
 fn minimized_window_stops_monitor_sampling_and_restores_it() {
+    let mut ticks = 0;
+    let mut history = 0;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -464,9 +465,6 @@ fn minimized_window_stops_monitor_sampling_and_restores_it() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut ticks = 0;
-            let mut history = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match *phase {
                     0 if wb.monitor_window_visible(cx) => {

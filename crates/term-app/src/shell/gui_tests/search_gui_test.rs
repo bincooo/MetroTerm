@@ -20,6 +20,7 @@ fn key(window: &mut Window, cx: &mut App, name: &'static str, character: Option<
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn search_keys_navigate_real_scrollback_and_close() {
+    let mut selected = None;
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -35,8 +36,6 @@ crate::actions::register_keybindings(app);
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
                 move |phase, app, handle| {
-
-            let mut selected = None;
 
 let view = handle.update(app, |wb, _, _| wb.tabs.first().map(|tab| tab.primary_view.clone())).unwrap().expect("terminal tab");
 
@@ -103,6 +102,8 @@ fn terminal_links_require_control_click_and_only_open_web_targets() {
     let log = std::path::PathBuf::from(
         std::env::var("METROTERM_TEST_LINK_LOG").expect("mock opener log"),
     );
+    let mut down_position = None;
+    let mut down_revision = 0;
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -118,9 +119,6 @@ crate::actions::register_keybindings(app);
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
                 move |phase, app, handle| {
-
-            let mut down_position = None;
-            let mut down_revision = 0;
 
 let view = handle.update(app, |wb, _, _| wb.tabs.first().map(|tab| tab.primary_view.clone())).unwrap().expect("terminal tab");
 
@@ -178,6 +176,8 @@ let view = handle.update(app, |wb, _, _| wb.tabs.first().map(|tab| tab.primary_v
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn keyword_menu_updates_existing_and_new_terminal_views() {
+    let mut phase = 0;
+    let mut highlighted_pixels = 0;
     run_gui_phases(
         100,
         Duration::from_millis(100),
@@ -195,9 +195,6 @@ fn keyword_menu_updates_existing_and_new_terminal_views() {
         "timed out".to_owned(),
         None,
                 move |_, app, handle| {
-
-            let mut phase = 0;
-            let mut highlighted_pixels = 0;
 
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                         match phase {
@@ -857,23 +854,7 @@ let view = handle.update(app, |wb, _, _| wb.tabs.first().map(|tab| tab.primary_v
 #[test]
 #[ignore = "requires isolated X11, Python 3 and a local shell"]
 fn fullscreen_pty_receives_keyboard_ime_paste_and_mouse() {
-    run_gui_phases(
-        160,
-        Duration::from_millis(100),
-        |app| {
-crate::actions::register_keybindings(app);
-        },
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(30.0), px(30.0)), size(px(1100.0), px(720.0))))),
-            show: true, ..Default::default()
-        },
-        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
-        0u32,
-        "timed out".to_owned(),
-        Some(Box::new(|phase| *phase)),
-                move |phase, app, handle| {
-
-            let script = r#"python3 - <<'PY'
+    let script = r#"python3 - <<'PY'
 import os,select,termios,tty,time
 fd=os.open('/dev/tty',os.O_RDWR)
 old=termios.tcgetattr(fd)
@@ -892,49 +873,140 @@ finally:
 print(('TUI_'+'INPUT_'+'OK') if ok else ('TUI_'+'INPUT_'+'FAIL:'+data.hex()))
 PY
 "#;
-
-let view = handle.update(app, |wb, _, _| wb.tabs.first().map(|tab| tab.primary_view.clone())).unwrap().expect("terminal tab");
-
-            flatten_update(app.update_window(handle.into(), |_, window, cx| -> Result<bool, String> {
-                        match *phase {
-                            0 if view.read(cx).session.is_alive() => {
-                                view.read(cx).session.send_raw(script.as_bytes().to_vec());
-                                *phase = 1;
-                            }
-                            1 if view.read(cx).snapshot.modes.alternate_screen && view.read(cx).snapshot.modes.bracketed_paste && view.read(cx).snapshot.modes.mouse_reporting && view.read(cx).snapshot.rows.iter().any(|r| r.text.contains("TUI_READY")) => {
-                                window.focus(&view.read(cx).focus_handle.clone(), cx);
-                                key(window, cx, "up", None);
-                                view.update(cx, |v, vcx| {
-                                    v.selection_anchor = Some((0,0));
-                                    v.selection_head = Some((3,0));
-                                    gpui::EntityInputHandler::replace_text_in_range(v, None, "猫", window, vcx);
-                                });
-                                if view.read(cx).selection_anchor.is_some() || view.read(cx).selection_head.is_some() { return Err("IME left stale selection".into()); }
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string("paste\nvalue\x1b[201~ignored".to_owned()));
-                                key(window, cx, "ctrl-shift-v", None);
-                                let position = view.read(cx).viewport_cell_center(2,2).ok_or("no terminal canvas")?;
-                                window.dispatch_event(MouseDownEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }.to_platform_input(), cx);
-                                window.dispatch_event(MouseUpEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }.to_platform_input(), cx);
-                                window.dispatch_event(MouseDownEvent { button: MouseButton::Right, position, click_count: 1, ..Default::default() }.to_platform_input(), cx);
-                                window.dispatch_event(MouseUpEvent { button: MouseButton::Right, position, click_count: 1, ..Default::default() }.to_platform_input(), cx);
-                                *phase = 2;
-                            }
-                            2 => {
-                                let text = view.read(cx).snapshot.rows.iter().map(|r| r.text.as_ref()).collect::<Vec<_>>().join("\n");
-                                if text.contains("TUI_INPUT_FAIL:") { return Err(text); }
-                                if text.contains("TUI_INPUT_OK") {
-                                    view.read(cx).session.shutdown();
-                                    return Ok(true);
-                                }
-                            }
-                            _ => {}
-                        }
-                        Ok(false)
-
-            }))
+    run_gui_phases(
+        160,
+        Duration::from_millis(100),
+        |app| {
+            crate::actions::register_keybindings(app);
         },
-        None
-    ).expect("full-screen input GUI regression");
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                point(px(30.0), px(30.0)),
+                size(px(1100.0), px(720.0)),
+            ))),
+            show: true,
+            ..Default::default()
+        },
+        |_, cx| cx.new(|cx| Workbench::new(MetroThemeMode::Dark, true, cx)),
+        0u32,
+        "timed out".to_owned(),
+        Some(Box::new(|phase| *phase)),
+        move |phase, app, handle| {
+            let view = handle
+                .update(app, |wb, _, _| {
+                    wb.tabs.first().map(|tab| tab.primary_view.clone())
+                })
+                .unwrap()
+                .expect("terminal tab");
+
+            flatten_update(app.update_window(
+                handle.into(),
+                |_, window, cx| -> Result<bool, String> {
+                    match *phase {
+                        0 if view.read(cx).session.is_alive() => {
+                            view.read(cx).session.send_raw(script.as_bytes().to_vec());
+                            *phase = 1;
+                        }
+                        1 if view.read(cx).snapshot.modes.alternate_screen
+                            && view.read(cx).snapshot.modes.bracketed_paste
+                            && view.read(cx).snapshot.modes.mouse_reporting
+                            && view
+                                .read(cx)
+                                .snapshot
+                                .rows
+                                .iter()
+                                .any(|r| r.text.contains("TUI_READY")) =>
+                        {
+                            window.focus(&view.read(cx).focus_handle.clone(), cx);
+                            key(window, cx, "up", None);
+                            view.update(cx, |v, vcx| {
+                                v.selection_anchor = Some((0, 0));
+                                v.selection_head = Some((3, 0));
+                                gpui::EntityInputHandler::replace_text_in_range(
+                                    v, None, "猫", window, vcx,
+                                );
+                            });
+                            if view.read(cx).selection_anchor.is_some()
+                                || view.read(cx).selection_head.is_some()
+                            {
+                                return Err("IME left stale selection".into());
+                            }
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                "paste\nvalue\x1b[201~ignored".to_owned(),
+                            ));
+                            key(window, cx, "ctrl-shift-v", None);
+                            let position = view
+                                .read(cx)
+                                .viewport_cell_center(2, 2)
+                                .ok_or("no terminal canvas")?;
+                            window.dispatch_event(
+                                MouseDownEvent {
+                                    button: MouseButton::Left,
+                                    position,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }
+                                .to_platform_input(),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                MouseUpEvent {
+                                    button: MouseButton::Left,
+                                    position,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }
+                                .to_platform_input(),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                MouseDownEvent {
+                                    button: MouseButton::Right,
+                                    position,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }
+                                .to_platform_input(),
+                                cx,
+                            );
+                            window.dispatch_event(
+                                MouseUpEvent {
+                                    button: MouseButton::Right,
+                                    position,
+                                    click_count: 1,
+                                    ..Default::default()
+                                }
+                                .to_platform_input(),
+                                cx,
+                            );
+                            *phase = 2;
+                        }
+                        2 => {
+                            let text = view
+                                .read(cx)
+                                .snapshot
+                                .rows
+                                .iter()
+                                .map(|r| r.text.as_ref())
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            if text.contains("TUI_INPUT_FAIL:") {
+                                return Err(text);
+                            }
+                            if text.contains("TUI_INPUT_OK") {
+                                view.read(cx).session.shutdown();
+                                return Ok(true);
+                            }
+                        }
+                        _ => {}
+                    }
+                    Ok(false)
+                },
+            ))
+        },
+        None,
+    )
+    .expect("full-screen input GUI regression");
 }
 
 #[test]
@@ -1494,6 +1566,7 @@ PY
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn terminal_fallback_menu_stays_on_screen_and_handles_clicks() {
+    let mut origin = (0.0_f32, 0.0_f32);
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -1511,8 +1584,6 @@ fn terminal_fallback_menu_stays_on_screen_and_handles_clicks() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut origin = (0.0_f32, 0.0_f32);
-
             if *phase == 1 || *phase == 2 {
                 if *phase == 2 {
                     let ok = handle
@@ -1613,6 +1684,8 @@ fn terminal_fallback_menu_stays_on_screen_and_handles_clicks() {
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn terminal_fallback_menu_scrolls_in_short_window() {
+    let mut origin = (0.0_f32, 0.0_f32);
+    let mut height = 0.0_f32;
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -1630,9 +1703,6 @@ fn terminal_fallback_menu_scrolls_in_short_window() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut origin = (0.0_f32, 0.0_f32);
-            let mut height = 0.0_f32;
-
             if *phase == 1 {
                 let p = point(px(origin.0 + 40.0), px(origin.1 + height / 2.0));
                 let r = app.update_window(handle.into(), |_, window, cx| {
@@ -1900,6 +1970,7 @@ fn context_copy_line_captures_wrapping_beyond_viewport() {
 fn terminal_context_duplicate_and_split_target_the_clicked_session() {
     let home = tempfile::tempdir().unwrap();
     unsafe { std::env::set_var("HOME", home.path()) };
+    let mut target = String::new();
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -1917,8 +1988,6 @@ fn terminal_context_duplicate_and_split_target_the_clicked_session() {
         "context actions timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut target = String::new();
-
             if *phase == 1 || *phase == 3 {
                 let popup = app.update(|cx| {
                     cx.windows()
@@ -2201,6 +2270,9 @@ fn terminal_native_menu_scrolls_on_short_display() {
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn mouse_selection_survives_wheel_and_scrollback_then_copies_original_text() {
+    let mut original = String::new();
+    let mut offset = 0;
+    let mut selected_row = 0;
     run_gui_phases(
         180,
         Duration::from_millis(100),
@@ -2218,10 +2290,6 @@ crate::actions::register_keybindings(app);
         "selection scroll timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
                 move |phase, app, handle| {
-
-            let mut original = String::new();
-            let mut offset = 0;
-            let mut selected_row = 0;
 
 let view = handle.update(app, |wb, _, _| wb.tabs[0].primary_view.clone()).unwrap();
 

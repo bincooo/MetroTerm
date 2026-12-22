@@ -900,6 +900,7 @@ fn exit_and_close_confirmation_preserves_sessions_on_cancel_and_works_when_locke
 #[test]
 #[ignore = "requires isolated X11 and real PTYs; followed by restore test"]
 fn save_multi_workspace_state() {
+    let mut phase = 0;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -913,8 +914,6 @@ fn save_multi_workspace_state() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -1053,6 +1052,7 @@ fn save_multi_workspace_state() {
 #[test]
 #[ignore = "requires isolated X11 and real PTYs; follows save_multi_workspace_state in another process"]
 fn restore_multi_workspace_state_in_new_process() {
+    let mut phase = 0;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -1066,8 +1066,6 @@ fn restore_multi_workspace_state_in_new_process() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 => {
@@ -1191,6 +1189,7 @@ fn restore_multi_workspace_state_in_new_process() {
 #[test]
 #[ignore = "requires isolated X11 and real PTYs"]
 fn workspace_transfer_blocks_sender_and_preserves_source_successor() {
+    let mut phase = 0;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -1204,8 +1203,6 @@ fn workspace_transfer_blocks_sender_and_preserves_source_successor() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {
@@ -1303,6 +1300,8 @@ fn workspace_transfer_blocks_sender_and_preserves_source_successor() {
 #[test]
 #[ignore = "requires isolated X11 and real local PTYs"]
 fn closing_background_workspace_requires_confirmation_and_keeps_current_session() {
+    let mut phase = 0;
+    let mut old_session = None;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -1316,9 +1315,6 @@ fn closing_background_workspace_requires_confirmation_and_keeps_current_session(
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut old_session = None;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 if wb.tabs[0].primary_view.read(cx).session.is_alive() => {

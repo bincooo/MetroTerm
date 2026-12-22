@@ -34,6 +34,8 @@ fn telnet_profile_creates_live_session_and_exchanges_bytes() {
         show: true,
         ..Default::default()
     };
+    let mut phase = 0;
+    let mut session: Option<TerminalSessionHandle> = None;
     run_gui_phases(
         150,
         Duration::from_millis(100),
@@ -46,9 +48,6 @@ fn telnet_profile_creates_live_session_and_exchanges_bytes() {
         "timed out waiting for Telnet GUI session".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut session: Option<TerminalSessionHandle> = None;
-
             let step = update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 match phase {
                     0 => {

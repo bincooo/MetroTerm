@@ -484,6 +484,7 @@ fn dragging_tab_between_panes_keeps_the_pty_alive() {
 #[test]
 #[ignore = "requires isolated X11 and real local PTYs; run restore test in a new process with same HOME"]
 fn save_split_groups_for_restart() {
+    let mut phase = 0;
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -497,8 +498,6 @@ fn save_split_groups_for_restart() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match phase {
                     0 if !wb.tabs.is_empty()
@@ -556,6 +555,7 @@ fn save_split_groups_for_restart() {
 #[test]
 #[ignore = "requires isolated X11 and real local PTYs; follows save_split_groups_for_restart in a new process"]
 fn restore_split_groups_in_new_process() {
+    let mut phase = 0;
     run_gui_phases(
         160,
         Duration::from_millis(100),
@@ -569,8 +569,6 @@ fn restore_split_groups_in_new_process() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-
             update_workbench(handle, app, |wb, _, cx| -> Result<bool, String> {
                 if wb.tabs.len() != 3
                     || wb
@@ -648,6 +646,8 @@ fn moving_ssh_tab_between_panes_preserves_live_connection() {
         .parse()
         .unwrap();
     let username = std::env::var("METROTERM_TEST_SSH_USER").unwrap();
+    let mut remote_id = String::new();
+    let mut entity = None;
     run_gui_phases(
         200,
         Duration::from_millis(100),
@@ -661,9 +661,6 @@ fn moving_ssh_tab_between_panes_preserves_live_connection() {
         "timed out".to_owned(),
         Some(Box::new(|phase| *phase)),
         move |phase, app, handle| {
-            let mut remote_id = String::new();
-            let mut entity = None;
-
             let r = update_workbench(handle, app, |wb, window, cx| -> Result<bool, String> {
                 match *phase {
                     0 => {
@@ -834,6 +831,8 @@ fn moving_ssh_tab_between_panes_preserves_live_connection() {
 #[test]
 #[ignore = "requires isolated X11 and a local shell"]
 fn shortcut_prefix_times_out_and_next_key_reaches_pty() {
+    let mut phase = 0;
+    let mut started = None;
     run_gui_phases(
         100,
         Duration::from_millis(100),
@@ -847,9 +846,6 @@ fn shortcut_prefix_times_out_and_next_key_reaches_pty() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let mut phase = 0;
-            let mut started = None;
-
             let (view, pending) = handle
                 .update(app, |wb, _, _| {
                     (
@@ -1087,6 +1083,18 @@ fn dragging_in_sessions_list_reorders_without_changing_active_session() {
 #[test]
 #[ignore = "requires isolated X11, Python 3 and a local shell"]
 fn double_prefix_delivers_control_b_to_running_program() {
+    let script = r#"python3 - <<'PY'
+import os, select, termios, tty
+fd=os.open('/dev/tty',os.O_RDWR); old=termios.tcgetattr(fd); data=b''
+try:
+ tty.setraw(fd); os.write(fd,b'PREFIX_READY\r\n')
+ if select.select([fd],[],[],6)[0]: data=os.read(fd,64)
+finally:
+ termios.tcsetattr(fd,termios.TCSADRAIN,old);os.close(fd)
+print(('PREFIX_'+'BYTE_OK') if b'\x02' in data else ('PREFIX_'+'BYTE_FAIL:'+data.hex()))
+PY
+"#;
+    let mut phase = 0;
     run_gui_phases(
         120,
         Duration::from_millis(100),
@@ -1100,19 +1108,6 @@ fn double_prefix_delivers_control_b_to_running_program() {
         "timed out".to_owned(),
         None,
         move |_, app, handle| {
-            let script = r#"python3 - <<'PY'
-import os, select, termios, tty
-fd=os.open('/dev/tty',os.O_RDWR); old=termios.tcgetattr(fd); data=b''
-try:
- tty.setraw(fd); os.write(fd,b'PREFIX_READY\r\n')
- if select.select([fd],[],[],6)[0]: data=os.read(fd,64)
-finally:
- termios.tcsetattr(fd,termios.TCSADRAIN,old);os.close(fd)
-print(('PREFIX_'+'BYTE_OK') if b'\x02' in data else ('PREFIX_'+'BYTE_FAIL:'+data.hex()))
-PY
-"#;
-            let mut phase = 0;
-
             let view = handle
                 .update(app, |wb, _, _| wb.tabs[0].primary_view.clone())
                 .unwrap();

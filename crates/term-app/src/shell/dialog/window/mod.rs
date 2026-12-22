@@ -138,6 +138,7 @@ impl MetroDialogWindow {
             focus_probes: Rc::new(RefCell::new(HashMap::new())),
             modal,
             focus_handle: cx.focus_handle(),
+            render_focus: CaretFocus::default(),
             scroll_handle: ScrollHandle::new(),
             snippet_add_open: false,
             hovered_stepper: None,
@@ -492,6 +493,7 @@ impl Focusable for MetroDialogWindow {
 
 impl Render for MetroDialogWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_focus = CaretFocus::new(&self.focus_handle, window);
         let (ui, m, accent) = {
             let wb = self.workbench.read(cx);
             (wb.theme.ui, wb.theme.metrics, wb.active_accent())

@@ -80,10 +80,29 @@ pub(crate) async fn run_persist_worker(
 impl Workbench {
     /// Close native workbench popups if their parent moves, resizes or loses OS focus.
     pub fn observe_popup_parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_handle = self.focus_handle.clone();
+        cx.on_blur(&focus_handle, window, |this, window, cx| {
+            if this.layout.active_modal.is_none()
+                && !this.dialog_state.native_confirmation_open
+                && !this.files_panel_focused(window, cx)
+                && this.clear_stale_input(cx)
+            {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.update_agent_viewed(window.is_window_active(), window.is_visible(), cx);
             if !window.is_window_active() {
                 this.tmux_resize_repeat = None;
+                // Whole-window deactivation hides the caret immediately; also
+                // drop stale active-input flags unless a separate dialog owns them.
+                if this.layout.active_modal.is_none()
+                    && !this.dialog_state.native_confirmation_open
+                    && this.clear_stale_input(cx)
+                {
+                    cx.notify();
+                }
             } else if this.dialog_state.dialog_window.is_some()
                 || this.dialog_state.native_confirmation_open
             {
@@ -251,6 +270,7 @@ impl Workbench {
                                         this.ssh_remember_password = false;
                                         this.active_input = ActiveTextInput::SshPassword;
                                         this.edit_field = ActiveTextInput::None;
+                                        this.input_caret.reset();
                                         this.ssh_password_prompt =
                                             Some((tab.title.clone(), session.clone(), prompt));
                                         changed = true;
@@ -266,7 +286,7 @@ impl Workbench {
                             changed = true;
                         }
                         if this.active_input != ActiveTextInput::None {
-                            this.input_caret_on = !this.input_caret_on;
+                            this.input_caret.tick();
                             changed = true;
                         }
                         if changed {
@@ -432,7 +452,8 @@ impl Workbench {
             edit_cursor: 0,
             edit_dragging: false,
             text_viewports: RefCell::new(HashMap::new()),
-            input_caret_on: true,
+            input_caret: term_ui::CaretBlink::new(),
+            render_focus: CaretFocus::default(),
             menu_state: menu_state::MenuState::new(),
             hovered_scrollbar: None,
             native_workbench_popup_open: false,

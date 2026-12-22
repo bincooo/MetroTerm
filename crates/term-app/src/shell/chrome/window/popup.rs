@@ -1074,6 +1074,7 @@ impl Render for DialogSelectPopupWindow {
                                         }
                                         wb.font_select_open = false;
                                         wb.ui_font_select_open = false;
+                                        wb.reset_caret();
                                         wcx.notify();
                                     });
                                     dcx.notify();

@@ -34,6 +34,60 @@ fn number_range(field: &str) -> Option<NumberRange> {
 }
 
 impl Workbench {
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(in crate::shell) fn reset_caret(&mut self) {
+        self.input_caret.reset();
+    }
+
+    /// Drop stale input focus after the surface loses focus. Text and
+    /// selection data stay intact so refocusing restores them.
+    pub(in crate::shell) fn clear_stale_input(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.active_input == ActiveTextInput::None {
+            return false;
+        }
+        self.commit_number_edit(cx);
+        self.active_input = ActiveTextInput::None;
+        true
+    }
+
+    /// Whether `field` owns keyboard focus in the window described by `focus`.
+    pub(in crate::shell) fn field_focused(
+        &self,
+        focus: CaretFocus,
+        field: ActiveTextInput,
+    ) -> bool {
+        self.active_input == field && focus.focused
+    }
+
+    /// Whether the caret for `field` should be painted: focused field, active
+    /// window, collapsed selection and a visible blink phase.
+    pub(in crate::shell) fn caret_paintable(
+        &self,
+        focus: CaretFocus,
+        field: ActiveTextInput,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        term_ui::caret_visible(
+            self.field_focused(focus, field),
+            focus.window_active,
+            selection,
+            self.input_caret.visible(),
+        )
+    }
+
+    /// Selection highlight shows only while the field is focused in an active
+    /// window; the anchor/cursor data itself is always kept.
+    pub(in crate::shell) fn visible_selection(
+        focus: CaretFocus,
+        field_focused: bool,
+        selection: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        (field_focused && focus.window_active)
+            .then_some(selection)
+            .flatten()
+    }
+
     pub(in crate::shell) fn number_value_text(&self, field: &str) -> String {
         self.number_value(field)
             .map_or_else(String::new, |value| format!("{value:.0}"))
@@ -92,7 +146,7 @@ impl Workbench {
             self.number_draft = Some(NumberDraft::new(field, self.number_value_text(field)));
         }
         self.active_input = ActiveTextInput::NumberField(field);
-        self.input_caret_on = true;
+        self.reset_caret();
     }
 
     pub(in crate::shell) fn commit_number_edit(&mut self, cx: &mut Context<Self>) {
@@ -241,22 +295,24 @@ impl Workbench {
 
     pub(in crate::shell) fn edit_value_view(
         &self,
+        focus: CaretFocus,
         field: ActiveTextInput,
         text: &str,
         display: &str,
     ) -> gpui::Div {
         let ui = &self.theme.ui;
-        let focused = self.active_input == field;
+        let field_focused = self.field_focused(focus, field);
         let (anchor, cursor) = self.edit_selection(field, text);
         let lo = anchor.min(cursor);
         let hi = anchor.max(cursor);
+        let selection = (lo != hi).then_some((lo, hi));
         term_ui::render_editable_text(
             text,
             display,
-            focused,
+            field_focused && focus.window_active,
             cursor,
-            (lo != hi).then_some((lo, hi)),
-            self.input_caret_on,
+            Self::visible_selection(focus, field_focused, selection),
+            self.caret_paintable(focus, field, selection),
             term_ui::EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -337,7 +393,7 @@ impl Workbench {
                     this.edit_field = field;
                     this.ime_marked = None;
                     this.edit_dragging = ev.click_count < 2;
-                    this.input_caret_on = true;
+                    this.reset_caret();
                     cx.notify();
                 });
             },
@@ -351,6 +407,7 @@ impl Workbench {
                         } else {
                             this.edit_cursor = start + pos;
                         }
+                        this.reset_caret();
                         cx.notify();
                     }
                 });
@@ -411,7 +468,7 @@ impl Workbench {
                     this.edit_field = field;
                     this.ime_marked = None;
                     this.edit_dragging = ev.click_count < 2;
-                    this.input_caret_on = true;
+                    this.reset_caret();
                     cx.notify();
                 });
             },
@@ -421,6 +478,7 @@ impl Workbench {
                 drag_entity.update(cx, |this, cx| {
                     if this.edit_dragging && this.edit_field == field {
                         this.edit_cursor = byte;
+                        this.reset_caret();
                         cx.notify();
                     }
                 });
@@ -484,7 +542,7 @@ impl Workbench {
         }
         self.ime_set_text(cx, std::mem::take(&mut *text));
         self.ime_marked = None;
-        self.input_caret_on = true;
+        self.reset_caret();
         cx.stop_propagation();
         cx.notify();
     }
@@ -556,7 +614,7 @@ impl Workbench {
         if self.active_input == ActiveTextInput::None && self.layout.active_modal.is_none() {
             return;
         }
-        self.input_caret_on = true;
+        self.reset_caret();
 
         let clip_paste = if (ks.modifiers.control || ks.modifiers.platform)
             && ks.key.eq_ignore_ascii_case("v")

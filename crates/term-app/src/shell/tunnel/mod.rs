@@ -294,6 +294,7 @@ impl DialogHost for MetroDialogWindow {
                 )
             {
                 wb.active_input = ActiveTextInput::TunnelBind;
+                wb.reset_caret();
             }
             wcx.notify();
         });

@@ -12,6 +12,8 @@ mod caret_gui_test;
 #[cfg(target_os = "linux")]
 mod controls_gui_test;
 #[cfg(target_os = "linux")]
+mod explorer_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod export_gui_test;
 #[cfg(target_os = "linux")]
 mod files_gui_test;

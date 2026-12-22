@@ -97,7 +97,8 @@ fn main() -> Result<()> {
             window.set_client_inset(px(term_app::shell::WINDOW_SHADOW_INSET));
             let view = cx.new(|vcx| Workbench::new(MetroThemeMode::Dark, true, vcx));
             view.update(cx, |workbench, vcx| {
-                workbench.observe_popup_parent(window, vcx)
+                workbench.observe_popup_parent(window, vcx);
+                workbench.observe_panel_focus(window, vcx);
             });
             let weak_view = view.downgrade();
             window.on_window_should_close(cx, move |window, cx| {

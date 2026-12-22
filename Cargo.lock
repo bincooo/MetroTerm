@@ -6921,7 +6921,7 @@ dependencies = [
  "term-session",
  "term-terminal",
  "term-theme",
- "term-tunnels",
+ "term-tunnel",
  "term-ui",
  "term-util",
  "term-vt",
@@ -7120,7 +7120,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "term-tunnels"
+name = "term-tunnel"
 version = "0.0.1"
 dependencies = [
  "gpui-pre",

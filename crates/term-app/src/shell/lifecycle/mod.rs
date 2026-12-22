@@ -138,7 +138,7 @@ impl Workbench {
         let monitor_host = Rc::new(monitor::MonitorHostAdapter::new(cx.entity().downgrade()));
         let monitor_panel = cx.new(|pcx| term_monitor::Panel::new(monitor_host.clone(), pcx));
         let tunnels_host = Rc::new(tunnel::TunnelsHostAdapter::new(cx.entity().downgrade()));
-        let tunnels_panel = cx.new(|pcx| term_tunnels::Panel::new(tunnels_host.clone(), pcx));
+        let tunnels_panel = cx.new(|pcx| term_tunnel::Panel::new(tunnels_host.clone(), pcx));
         let panel_registry = PanelRegistry::builtins(
             explorer_panel.clone(),
             files_panel.clone(),

@@ -2,7 +2,7 @@
 //! content host.
 use super::*;
 use term_core::{ConnectionProfile, SharedSshLease};
-use term_tunnels::{Config, DialogHost, Draft, Host as TunnelsHost, Kind, TunnelField};
+use term_tunnel::{Config, DialogHost, Draft, Host as TunnelsHost, Kind, TunnelField};
 
 pub(in crate::shell) struct TunnelsHostAdapter {
     workbench: WeakEntity<Workbench>,
@@ -79,14 +79,14 @@ impl TunnelsHost for TunnelsHostAdapter {
             effective.global_proxy_credential_id =
                 wb.proxy_state.global_proxy_credential_id.clone();
         }
-        term_tunnels::same_identity(&effective, expected).then_some(profile)
+        term_tunnel::same_identity(&effective, expected).then_some(profile)
     }
 
     fn has_tab_matching(&self, profile: &ConnectionProfile, cx: &App) -> bool {
         self.workbench.upgrade().is_some_and(|wb| {
             let wb = wb.read(cx);
             wb.all_tabs().any(|tab| {
-                term_tunnels::same_identity(&tab.primary_view.read(cx).session.profile, profile)
+                term_tunnel::same_identity(&tab.primary_view.read(cx).session.profile, profile)
             })
         })
     }
@@ -368,7 +368,7 @@ mod gui_tests {
         net::TcpStream,
         sync::{Arc, Mutex, mpsc},
     };
-    use term_tunnels::{Phase, Run};
+    use term_tunnel::{Phase, Run};
     fn exchange(addr: SocketAddr, socks_target: Option<u16>) -> mpsc::Receiver<Result<(), String>> {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {

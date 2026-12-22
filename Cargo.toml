@@ -10,7 +10,7 @@ members = [
     "crates/term-mcp",
     "crates/term-agent",
     "crates/term-sender",
-    "crates/term-tunnels",
+    "crates/term-tunnel",
     "crates/term-explorer",
     "crates/term-session",
     "crates/term-monitor",
@@ -43,7 +43,7 @@ term-logging = { path = "crates/term-logging" }
 term-mcp = { path = "crates/term-mcp" }
 term-agent = { path = "crates/term-agent" }
 term-sender = { path = "crates/term-sender" }
-term-tunnels = { path = "crates/term-tunnels" }
+term-tunnel = { path = "crates/term-tunnel" }
 term-explorer = { path = "crates/term-explorer" }
 term-session = { path = "crates/term-session" }
 term-monitor = { path = "crates/term-monitor" }

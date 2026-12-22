@@ -137,7 +137,7 @@ impl PanelRegistry {
         sender: Entity<term_sender::Panel>,
         session: Entity<term_session::Panel>,
         monitor: Entity<term_monitor::Panel>,
-        tunnels: Entity<term_tunnels::Panel>,
+        tunnels: Entity<term_tunnel::Panel>,
     ) -> Self {
         let mut reg = Self {
             plugins: Vec::new(),

@@ -23,7 +23,7 @@ Explorer 连接树中的分组节点（`term-explorer` 的 `SessionFolder`），
 _Avoid_: directory（directory 专指文件系统目录，属 `term-files`）
 
 **Tunnel**：
-绑定到 loopback 的 SSH 本地/动态端口转发（`term-core/src/tunnel/`）。crate `term-tunnels` 计划改名为 `term-tunnel`，统一为单数。
+绑定到 loopback 的 SSH 本地/动态端口转发（`term-core/src/tunnel/`）。crate 已由 `term-tunnels` 改名为 `term-tunnel`（统一为单数）。
 _Avoid_: port forwarding（口语可，但概念名用 Tunnel）
 
 ### 面板与布局

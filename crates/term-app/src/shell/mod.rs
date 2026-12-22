@@ -944,7 +944,7 @@ struct SavedWorkspaces {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     main_window_size: Option<SavedWindowSize>,
     #[serde(default)]
-    tunnels: Vec<term_tunnels::Config>,
+    tunnels: Vec<term_tunnel::Config>,
     #[serde(flatten)]
     settings: PersistedSettings,
 }
@@ -961,7 +961,7 @@ struct SavedSessions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     main_window_size: Option<SavedWindowSize>,
     #[serde(default)]
-    tunnels: Vec<term_tunnels::Config>,
+    tunnels: Vec<term_tunnel::Config>,
 }
 
 fn default_settings_version() -> u32 {
@@ -1191,7 +1191,7 @@ pub struct Workbench {
     input_caret_on: bool,
     hovered_scrollbar: Option<ScrollbarId>,
     native_workbench_popup_open: bool,
-    pub(in crate::shell) tunnels_panel: Entity<term_tunnels::Panel>,
+    pub(in crate::shell) tunnels_panel: Entity<term_tunnel::Panel>,
     pane_settings_bounds: PaneBoundsMap,
     pane_split_spans: RefCell<HashMap<(DockZone, usize), f32>>,
     active_popover: Option<FloatingPopover>,

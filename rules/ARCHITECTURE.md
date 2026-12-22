@@ -25,7 +25,7 @@
 | :--- | :--- | :--- |
 | **Left Panel** | 默认宽 `340px`（`min 180px`），主工作区**全高** | 上部 `Explorer` 会话目录树（支持折叠计数、过滤、快速新建 Local/SSH/Telnet/Serial）+ 下部 `Filer` 本地与 SFTP 文件浏览器（标签始终显示 `Files` / `文件`，不附加本机或状态；不可用说明显示在面板内容中；`term-explorer`, `term-files`） |
 | **Terminal Panel** | 中列自适应 (`flex-1`) | `27px` 标签栏 + `39px` 面包屑工具栏 + `48px` 行号/时间戳 Gutter + 自定义 `gpui::Element` GPU 终端画布 + `Ctrl+F` 保留回滚增量搜索（`term-vt`, `term-terminal`） |
-| **Right Panel** | 默认宽 `280px`（`min 180px`） | `Monitor`（Linux 本机及 SSH Linux 采样；macOS/Windows 本机及 SSH macOS 采样为跨平台理论实现，支持搜索、排序和暂停；安全信号操作目前仅 Linux）、`Snippets` 快捷命令库、`Tunnels` SSH 端口转发状态及启停（`term-monitor`, `term-tunnels`, `term-workspace`） |
+| **Right Panel** | 默认宽 `280px`（`min 180px`） | `Monitor`（Linux 本机及 SSH Linux 采样；macOS/Windows 本机及 SSH macOS 采样为跨平台理论实现，支持搜索、排序和暂停；安全信号操作目前仅 Linux）、`Snippets` 快捷命令库、`Tunnels` SSH 端口转发状态及启停（`term-monitor`, `term-tunnel`, `term-workspace`） |
 | **Footer Panel (`发送器`)** | 默认高 `152px`（`min 90px`），**横跨中列 + 右列** | 多行带行号批量命令编辑器，支持按行 (`Line + \r`) / 按字符 (`Char`, `≥50ms`) 粒度、循环次数、发送间隔（`Line` 最小 `1.00s`，`Char` 最小 `50ms`），以及投递到 **当前会话 / 指定会话 / 全部会话**（`term-sender`） |
 | **Status Bar (`状态栏`)** | 高 `26px`，**窗口全宽** | 在线状态指示、多工作区窗口槽位、实时光标行列与网格尺寸 (`Cols×Rows`)、`UTF-8`、`Local/Remote` 按键路由、锁定开关、`Dark / Light / Gold` 实时主题切换 |
 
@@ -59,7 +59,7 @@ metroterm/
     ├── term-sender/                   # Sender 面板 crate：发送调度器、状态、视图与 Host
     ├── term-session/                  # Session 面板 crate：会话列表状态、视图与 Host
     ├── term-monitor/                  # Monitor 面板 crate：主机遥测/远程监控采样、进程操作、视图与 Host
-    ├── term-tunnels/                  # Tunnels 面板 crate：隧道配置模型、运行状态、视图与 Host
+    ├── term-tunnel/                  # Tunnels 面板 crate：隧道配置模型、运行状态、视图与 Host
     ├── term-lock/                     # 应用锁配置、PBKDF2 密码校验与持久化
     ├── term-logging/                  # 应用日志级别、格式、轮转及配置持久化
     ├── term-agent/                    # Agent 前台进程及有界屏幕规则识别
@@ -72,7 +72,7 @@ metroterm/
 
 **工作台代码组织：** `term-app/src/shell/mod.rs` 保留 `Workbench` 本体、共享类型和模块声明，根视图在 `render.rs`，生命周期与持久化在 `lifecycle/`（`mod.rs`、`persist.rs`）；`chrome/` 放窗口、菜单、弹层、输入、滚动条与状态栏，`layout/` 放四区几何、分割、dock 与 focus，六个面板的薄适配器与 Host 实现分别在 `explorer/`、`files/`、`sender/`、`session/`、`monitor/`、`tunnels/`，Snippets 渲染在 `snippets.rs`，其余按功能域放在 `sessions/`、`terminal/`、`mcp/`、`settings/`、`dialogs/`，`lock.rs`、`agent.rs` 各自独立；`panel_plugins/` 实现 `PanelPlugin`/`PanelRegistry`；GUI 测试在 `gui_tests/`，单元测试在 `tests.rs`。`chrome`、`layout` 与 `Workbench` 通过面板 crate 的公开入口或 `Host` 回调路由面板动作、菜单和弹层，不直接读写面板专属状态字段。按职责调整时保持行为及公共接口；函数和排除测试后的文件长度由 agent 自行判断。
 
-**依赖方向：** `term-app` 组装各层并依赖六个面板 crate；面板 crate（`term-explorer`、`term-files`、`term-sender`、`term-session`、`term-monitor`、`term-tunnels`）只依赖 `term-panel-api`、`term-core`、`term-theme`、`term-ui`、`term-i18n`、`term-util` 等下层 crate，不依赖 `term-app`，各自定义 `Host` trait 由应用适配器实现。`term-workspace` 保留 dock、布局、几何等共享模型并依赖 `term-panel-api` 引用 `DockPanelView`；`term-core` 保留共享会话与隧道运行时领域，不再包含 Explorer 树或隧道配置模型。`term-terminal` 负责 GPUI 终端渲染和查找栏文案，`term-ui` 负责通用视觉组件，二者复用 `term-theme`；终端和应用层按需使用 `term-i18n`，通用 UI 不处理业务翻译；`term-vt` / `term-core`、锁、日志、Agent、MCP 与布局模块提供领域能力。`term-i18n` 提供不依赖 GPUI 的语言目录；翻译只作用于应用拥有的界面文案，不修改会话名、文件名或终端数据。
+**依赖方向：** `term-app` 组装各层并依赖六个面板 crate；面板 crate（`term-explorer`、`term-files`、`term-sender`、`term-session`、`term-monitor`、`term-tunnel`）只依赖 `term-panel-api`、`term-core`、`term-theme`、`term-ui`、`term-i18n`、`term-util` 等下层 crate，不依赖 `term-app`，各自定义 `Host` trait 由应用适配器实现。`term-workspace` 保留 dock、布局、几何等共享模型并依赖 `term-panel-api` 引用 `DockPanelView`；`term-core` 保留共享会话与隧道运行时领域，不再包含 Explorer 树或隧道配置模型。`term-terminal` 负责 GPUI 终端渲染和查找栏文案，`term-ui` 负责通用视觉组件，二者复用 `term-theme`；终端和应用层按需使用 `term-i18n`，通用 UI 不处理业务翻译；`term-vt` / `term-core`、锁、日志、Agent、MCP 与布局模块提供领域能力。`term-i18n` 提供不依赖 GPUI 的语言目录；翻译只作用于应用拥有的界面文案，不修改会话名、文件名或终端数据。
 
 **UI 组织与设计：** `term-ui` 的 `design.rs` 定义公共语义颜色和尺寸变量，从 `term-theme::UiTokens` 解析三主题配色；表单、下拉、按钮、弹窗、徽标和紧凑阴影等组件已接入，其他工作台定制色仍使用原 `UiTokens`，尚未全部迁移。设计说明及自动校验的完整变量表见 [`rules/STYLED.md`](STYLED.md)，表中以纯文本列出可复制的三主题色值。`term-ui` 按 `button.rs`、`dialog.rs`、`form.rs`、`menu.rs`、`tooltip.rs` 和 `icons.rs` 分层，应用持有业务事件；`term-terminal` 不再中转通用 UI 接口。参考 Ant Design 的一致性、亲密性、对齐、按钮层次和即时反馈，在保留 Metro 直角和紧凑尺寸的前提下统一弹窗分组间距、提升表单提示字号，并为删除确认使用清晰的危险操作样式。具体适配、边界和未覆盖的无障碍工作见 [`term-ui/README.md`](../crates/term-ui/README.md)。 工作台原生和内嵌菜单共用 `term-ui` 菜单面板、行与分隔线样式及尺寸；定位、状态和动作仍由工作台负责。终端边栏按物理输出行显示时间戳，软换行续行不重复显示逻辑行号；尚未观察到输出时间的行显示 `--:--:--`，不推测历史时间。选中行的高亮从时间戳/行号栏连续延伸到终端画布，终端底部保留少量留白。公共对话框复用标题栏样式与类别标签，同时保留原生拖动和内嵌标题栏的不同交互。
 

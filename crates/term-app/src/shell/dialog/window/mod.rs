@@ -551,7 +551,7 @@ impl Render for MetroDialogWindow {
             ActiveModal::LogSettings => self.render_log_settings_body(cx).into_any_element(),
             ActiveModal::ProxySettings => self.render_global_proxy_body(cx).into_any_element(),
             ActiveModal::Tunnels => {
-                term_tunnels::render_tunnel_dialog_body(self, cx).into_any_element()
+                term_tunnel::render_tunnel_dialog_body(self, cx).into_any_element()
             }
             ActiveModal::Snippets => self.render_snippets_dialog_body(cx).into_any_element(),
             ActiveModal::About => self.render_about_dialog_body(&ui, cx).into_any_element(),

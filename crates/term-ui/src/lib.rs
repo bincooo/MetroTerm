@@ -58,7 +58,10 @@ pub use menu::{
     create_menu_scroll_content, create_menu_separator, create_native_menu_panel,
     create_popup_shadow, create_positioned_menu_panel,
 };
-pub use motion::{MIN_LOOP_PERIOD, light_sweep_bar, lighten, loop_motion, sweep_left};
+pub use motion::{
+    MIN_LOOP_PERIOD, light_sweep_bar, lighten, loop_motion, shimmer_highlights, shimmer_text,
+    sweep_left,
+};
 pub use panel::{
     PANEL_FILTER_BAR_PADDING, PANEL_FILTER_ICON_SIZE, PANEL_FILTER_INPUT_HEIGHT,
     create_panel_filter_bar, create_panel_filter_indicator, create_panel_filter_input,

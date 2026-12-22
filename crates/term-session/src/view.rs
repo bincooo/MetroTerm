@@ -15,7 +15,7 @@ use term_ui::{
     EditableTextColors, IconName, create_drag_preview, create_icon, create_ime_anchor,
     create_menu_row, create_menu_separator, create_panel_filter_bar, create_panel_filter_indicator,
     create_panel_filter_input, create_positioned_menu_panel, create_scrollbar_geometry,
-    create_scrolling_text_hitbox, render_editable_text, to_hsla, ui_text_size,
+    create_scrolling_text_hitbox, render_editable_text, shimmer_text, to_hsla, ui_text_size,
     with_metro_table_tooltip,
 };
 
@@ -367,7 +367,18 @@ impl Panel {
                                     .whitespace_nowrap()
                                     .text_size(px(m.ui_font_size))
                                     .text_color(to_hsla(ui.muted))
-                                    .child(agent.name),
+                                    .map(|el| {
+                                        // Light flows over the name only while the agent runs a task.
+                                        if agent.state == "working" {
+                                            el.child(shimmer_text(
+                                                ("open-sess-agent-name", idx),
+                                                agent.name,
+                                                to_hsla(ui.ink_active),
+                                            ))
+                                        } else {
+                                            el.child(agent.name)
+                                        }
+                                    }),
                             )
                             .child(
                                 div()

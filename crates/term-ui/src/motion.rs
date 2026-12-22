@@ -7,7 +7,7 @@
 //!
 //! The library never takes over component state: callers keep their existing
 //! element and wrap it with [`loop_motion`] or build a ready-made effect with
-//! [`light_sweep_bar`].
+//! [`light_sweep_bar`] or [`shimmer_text`].
 //!
 //! Behavior notes:
 //! - Loops use [`Animation::repeat_synced`], so every loop is phase-locked to
@@ -22,16 +22,26 @@
 //! - `id` must be stable and unique among siblings for the element's lifetime;
 //!   never build it with `format!` from a value that changes every render.
 
+use std::ops::Range;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationElement, AnimationExt, Div, ElementId, Hsla, IntoElement, ParentElement,
-    Styled, TimedTransformation, Transformation, div, point, px, svg,
+    Animation, AnimationElement, AnimationExt, Div, ElementId, HighlightStyle, Hsla, IntoElement,
+    ParentElement, SharedString, Styled, StyledText, TimedTransformation, Transformation, div,
+    point, px, svg,
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Minimum loop period. GPUI divides elapsed time by the period, so a zero
 /// duration would produce NaN phases.
 pub const MIN_LOOP_PERIOD: Duration = Duration::from_millis(1);
+
+/// One pass of the [`shimmer_text`] light, from left of the text to right of it.
+const SHIMMER_PERIOD: Duration = Duration::from_millis(2000);
+/// Redraw cap of [`shimmer_text`]; the agent working icon uses the same rate.
+const SHIMMER_MAX_FPS: f32 = 30.0;
+/// Half width of the [`shimmer_text`] light band, in graphemes.
+const SHIMMER_HALF_WIDTH: f32 = 3.0;
 
 /// Wrap an element in a looping animation phase-locked to the shared app clock.
 ///
@@ -121,6 +131,64 @@ pub fn light_sweep_bar(period: Duration, base: Hsla, band_width: f32, travel: f3
     div().overflow_hidden().bg(base).child(band)
 }
 
+/// Highlighted byte ranges of one [`shimmer_text`] frame at `phase` in `[0, 1]`.
+///
+/// The band center moves linearly from left to right. Each grapheme inside it
+/// gets `highlight` with an alpha that falls off as a raised cosine, which GPUI
+/// blends over the inherited text color. At phase 0 and 1 the band is entirely
+/// outside the text, so nothing is highlighted.
+#[must_use]
+pub fn shimmer_highlights(
+    text: &str,
+    phase: f32,
+    highlight: Hsla,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let travel = text.graphemes(true).count() as f32 + 2.0 * SHIMMER_HALF_WIDTH;
+    let center = phase.clamp(0.0, 1.0) * travel - SHIMMER_HALF_WIDTH;
+    text.grapheme_indices(true)
+        .enumerate()
+        .filter_map(|(index, (start, grapheme))| {
+            let distance = (index as f32 + 0.5 - center).abs();
+            (distance < SHIMMER_HALF_WIDTH).then(|| {
+                let angle = std::f32::consts::PI * distance / SHIMMER_HALF_WIDTH;
+                let style = HighlightStyle {
+                    color: Some(highlight.opacity(0.5 + 0.5 * angle.cos())),
+                    ..HighlightStyle::default()
+                };
+                (start..start + grapheme.len(), style)
+            })
+        })
+        .collect()
+}
+
+/// Text with a band of light flowing across it, for work that is in progress.
+///
+/// Glyphs outside the band keep the inherited text color; size, weight and
+/// clipping also come from the parent. Only colors change between frames, so
+/// the layout stays put. Under `reduce_motion` GPUI renders phase 0, which is
+/// the plain text.
+///
+/// Like [`loop_motion`] this re-renders the current view while mounted (capped
+/// at 30 fps), so mount it only while the work runs, never in an idle UI.
+#[must_use]
+pub fn shimmer_text(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    highlight: Hsla,
+) -> AnimationElement<Div> {
+    let text = text.into();
+    div().with_animation(
+        id,
+        Animation::new(SHIMMER_PERIOD)
+            .repeat_synced()
+            .with_max_fps(SHIMMER_MAX_FPS),
+        move |el, phase| {
+            let highlights = shimmer_highlights(&text, phase, highlight);
+            el.child(StyledText::new(text.clone()).with_highlights(highlights))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +220,56 @@ mod tests {
         assert_eq!(lit.s, base.s);
         assert!((lit.l - 1.0).abs() < f32::EPSILON);
         assert_eq!(lighten(base, -1.0).l, base.l);
+    }
+
+    const LIGHT: Hsla = Hsla {
+        h: 0.0,
+        s: 0.0,
+        l: 0.9,
+        a: 1.0,
+    };
+
+    #[test]
+    fn shimmer_is_plain_text_at_both_ends_of_a_pass() {
+        // Phase 0 is also the static frame shown under `reduce_motion`.
+        for text in ["", "Pi", "Claude Code", "代码助手 👩‍💻"] {
+            assert!(shimmer_highlights(text, 0.0, LIGHT).is_empty(), "{text}");
+            assert!(shimmer_highlights(text, 1.0, LIGHT).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn shimmer_band_moves_right_over_whole_graphemes() {
+        let text = "Claude 代码👩‍💻 e\u{301}";
+        let boundaries: Vec<usize> = text
+            .grapheme_indices(true)
+            .map(|(start, _)| start)
+            .chain([text.len()])
+            .collect();
+        for step in 0..=60 {
+            let runs = shimmer_highlights(text, step as f32 / 60.0, LIGHT);
+            assert!(
+                runs.iter()
+                    .all(|(range, _)| boundaries.contains(&range.start)
+                        && boundaries.contains(&range.end))
+            );
+            assert!(runs.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start));
+            assert!(
+                runs.iter()
+                    .all(|(_, style)| style.color.is_some_and(|c| c.a > 0.0 && c.a <= 1.0))
+            );
+        }
+        let brightest = |phase| {
+            shimmer_highlights(text, phase, LIGHT)
+                .into_iter()
+                .max_by(|a, b| {
+                    let alpha = |style: &HighlightStyle| style.color.map_or(0.0, |c| c.a);
+                    alpha(&a.1).total_cmp(&alpha(&b.1))
+                })
+                .map(|(range, _)| range.start)
+        };
+        assert!(brightest(0.3) < brightest(0.5));
+        assert!(brightest(0.5) < brightest(0.7));
     }
 
     #[test]

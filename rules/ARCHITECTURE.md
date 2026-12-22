@@ -37,7 +37,7 @@ Agent 状态检测采用固定上游的规则与清单，显示在打开的会�
 
 ## 2. Rust Workspace 工程化分层（20 个 Crate）
 
-参考 `OxideTerm` 的 **纯领域层 (UI-free Domain Crates) 与 GPUI 视图层解耦** 原则组织为 20 个子 Crate；六个停靠面板（Explorer、Files、Sender、Session、Monitor、Tunnels）各自拥有独立的面板 crate，面板契约、宿主接口与被拒绝方案见 [`docs/adr/202612221200-panel-crates.md`](../docs/adr/202612221200-panel-crates.md)：
+原则组织为 20 个子 Crate；六个停靠面板（Explorer、Files、Sender、Session、Monitor、Tunnels）各自拥有独立的面板 crate：
 
 ```text
 metroterm/
@@ -87,12 +87,8 @@ metroterm/
 ## 3. 三套内置 Metro 配色主题 (Dark / Light / Gold)
 
 - **`Dark`（默认深色）**：深色界面与 `#161616` 终端底色，终端光标使用 `#dedede`；数字采用紫色、时间采用绿色，Shell 指定的绿色可执行文件及青色链接等 ANSI 颜色保持生效。
-- **`Light`（原版浅色）**：参照 `bincooo/MetroTerm` 的 `colors.css` 和终端 `scheme.ts`，使用 `#fafafa` 终端与面板、`#e8e8e8` 窗口栏，使用深灰色终端光标 `#333333`、原版橙色图标、绿色状态色及 ANSI 色。原生组件使用相应语义色近似原版。
+- **`Light`（原版浅色）**：使用 `#fafafa` 终端与面板、`#e8e8e8` 窗口栏，使用深灰色终端光标 `#333333`、原版橙色图标、绿色状态色及 ANSI 色。原生组件使用相应语义色近似原版。
 - **`Gold`（黑金主题）**：`#171614` 暖黑侧栏、`#141310` 终端底色、激活终端标签顶部 `2px` `#d9b45a` 金色强调条，强调条带有一道周期约 4.5 秒的流光动画，光晕在亮带中心两侧对称扩散（`term-ui/motion.rs`，使用场景级精灵位移动画，仅首次绘制、后续帧不重绘窗口和终端网格；遵循系统 `reduce_motion` 时显示静态帧）；顶部菜单栏背景为 `#352b19`→`#211a0f` 上亮下深的静态渐变（仅金色主题生效，Dark/Light 保持纯色）。
-
-| Light Theme | Gold Theme |
-| :---: | :---: |
-| ![MetroTerm Light](../docs/previews/metroterm-light.svg) | ![MetroTerm Gold](../docs/previews/metroterm-gold.svg) |
 
 ---
 
@@ -101,8 +97,6 @@ metroterm/
 终端右键菜单图标与其他工作台菜单共用 Metro 图标资源、14px 尺寸及主题色；终端正文右键菜单按复制／粘贴、查找、清屏、选区与输出保存、会话操作和分屏分组，保留图标列、快捷键和不可用状态；保存及会话操作针对右键所在的终端。菜单根据文本测宽，并在屏幕空间不足时限制到可用高度、支持滚动，滚动到末尾时仍保持与其他菜单一致的边缘留白；Linux X11 已验证菜单交互和窄／矮窗口，其他平台与极小显示器仍需实机检查。
 
 View 不再列出左右及底部面板开关，Mode 不再列出主题切换；面板快捷键和首选项中的主题设置仍可使用。Tools 的隧道入口排在最后。关于窗口按版本、后端、运行环境、终端、会话类型和设置目录展示本项目实际信息：当前真实连接为本地 Shell、SSH 直连、原始 TCP、实验性 Telnet 和串口。版本由 workspace 清单统一提供，目前为 `0.0.1`。
-
-本版本号低于之前构建的 `0.1.0`；从已安装的 `0.1.0` 切换到 `0.0.1` 属于包管理器意义上的降级，可能需要显式允许降级。配置目录和文件格式未因版本号变化迁移。
 
 ---
 

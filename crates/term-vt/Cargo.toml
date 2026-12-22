@@ -1,0 +1,33 @@
+[package]
+name = "term-vt"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# 例外：vt 存量有生产 unsafe（2）/unwrap（2）/expect（4），暂全放行。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "allow"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+expect_used = "allow"
+
+[dependencies]
+alacritty_terminal = "=0.26.0"
+icy_sixel = "=0.7.0"
+async-channel.workspace = true
+base64.workspace = true
+bitflags.workspace = true
+chrono.workspace = true
+flate2.workspace = true
+image.workspace = true
+vte.workspace = true
+term-theme.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+url.workspace = true

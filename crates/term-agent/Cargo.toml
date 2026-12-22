@@ -1,0 +1,30 @@
+[package]
+name = "term-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "Apache-2.0"
+# 例外：agent 存量有生产 unsafe（3）/unwrap（3），仅放行这两项。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "allow"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+expect_used = "deny"
+[dependencies]
+dirs.workspace = true
+libc.workspace = true
+log.workspace = true
+regex.workspace = true
+serde.workspace = true
+toml = "0.8"
+vt100 = "0.16"
+[dev-dependencies]
+portable-pty.workspace = true
+
+[target.'cfg(all(unix, not(target_os = "linux")))'.dependencies]
+sysinfo = "0.31.4"

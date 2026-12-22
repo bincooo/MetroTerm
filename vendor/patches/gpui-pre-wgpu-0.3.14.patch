@@ -1,0 +1,33 @@
+diff --git a/src/cosmic_text_system.rs b/src/cosmic_text_system.rs
+index eafe974..b9e5cac 100644
+--- a/src/cosmic_text_system.rs
++++ b/src/cosmic_text_system.rs
+@@ -367,7 +367,27 @@ impl CosmicTextSystemState {
+                         self.font_ids_by_family_cache.insert(fb_key, loaded.clone());
+                         loaded
+                     };
+-                    let Some(&fb_id) = fb_ids.first() else {
++                    // Coverage checks look at this one face per fallback family.
++                    // The database's first face may be an oblique or bold face
++                    // that lacks glyphs the regular face has (DejaVu Sans Mono's
++                    // oblique faces have no `❯`, for example), which would send
++                    // those glyphs to a later fallback face with different
++                    // metrics. Prefer the upright regular face, the one normal
++                    // runs shape with.
++                    let Some(fb_id) = fb_ids.iter().copied().min_by_key(|&id| {
++                        let db_id = self.loaded_fonts[id.0].font.id();
++                        self.font_system
++                            .db()
++                            .face(db_id)
++                            .map_or(u32::MAX, |face| {
++                                let italic = matches!(
++                                    face.style,
++                                    cosmic_text::Style::Italic | cosmic_text::Style::Oblique
++                                );
++                                u32::from(italic) * 1000
++                                    + (i32::from(face.weight.0) - 400).unsigned_abs()
++                            })
++                    }) else {
+                         continue;
+                     };
+                     let db_id = self.loaded_fonts[fb_id.0].font.id();

@@ -1,0 +1,33 @@
+[package]
+name = "term-explorer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "allow"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+term-panel-api.workspace = true
+gpui.workspace = true
+libc.workspace = true
+log.workspace = true
+term-i18n.workspace = true
+term-core.workspace = true
+term-theme.workspace = true
+term-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+term-vt.workspace = true
+tempfile = "3.27"

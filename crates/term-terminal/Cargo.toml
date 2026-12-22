@@ -1,0 +1,30 @@
+[package]
+name = "term-terminal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# 例外：terminal 存量有生产 unsafe（1），仅放行 unsafe；无生产 unwrap/expect。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "allow"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+
+[dependencies]
+alacritty_terminal = "=0.26.0"
+gpui.workspace = true
+image.workspace = true
+term-core.workspace = true
+term-util.workspace = true
+term-i18n.workspace = true
+term-theme.workspace = true
+term-ui.workspace = true
+term-vt.workspace = true
+unicode-width.workspace = true

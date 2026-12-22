@@ -1,0 +1,67 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: metroterm
+Source: https://github.com/bincooo/MetroTerm
+
+Files: *
+Copyright: 2026 MetroTerm Contributors
+License: Apache-2.0 or MIT
+ Licensed under the Apache License, Version 2.0 or the MIT license,
+ at your option. On Debian systems, the complete text of the Apache
+ License 2.0 can be found in "/usr/share/common-licenses/Apache-2.0".
+
+Files: crates/term-ui/src/icons.rs
+Copyright: 2026 Wing
+License: MIT
+ Asset registry adapted from zeron. Full text is included in
+ /usr/share/doc/metroterm/term-ui/ZERON-MIT-LICENSE.
+
+Files: crates/term-ui/assets/icons/*
+Copyright: MetroTerm contributors
+License: Apache-2.0
+ Icons adapted from MetroTerm for GPUI. The Apache 2.0 license is available
+ in /usr/share/common-licenses/Apache-2.0.
+
+Files: crates/term-terminal/assets/fonts/dejavu-sans-mono/*
+Copyright: 2003 Bitstream, Inc., 2006 Tavmjong Bah, DejaVu Fonts Contributors
+License: Bitstream-Vera-and-Arev
+ Bundled 4-style DejaVu Sans Mono TrueType fonts embedded into the binary
+ for guaranteed zero-system-dependency fixed-pitch terminal glyph rendering.
+ Full license text is included in /usr/share/doc/metroterm/dejavu-fonts/LICENSE.txt.
+
+Files: crates/term-terminal/assets/fonts/roboto-mono-nerd-font-mono/*
+Copyright: 2015 The Roboto Mono Project Authors, 2014 Ryan L McIntyre
+License: Apache-2.0
+ Bundled RobotoMono Nerd Font Mono face embedded into the binary so Nerd
+ Font / Private Use Area icon code points render on hosts without a Nerd
+ Font installed. Full license text is included in
+ /usr/share/doc/metroterm/roboto-mono-nerd-font/LICENSE.txt.
+
+
+Files: vendor/icy-sixel/*
+Copyright: 2024-2026 Mike Krüger and contributors
+License: Apache-2.0 or MIT
+ Modified icy_sixel decoder. The upstream license texts are included in
+ /usr/share/doc/metroterm/icy-sixel/LICENSE-APACHE and LICENSE-MIT.
+
+Files: crates/term-agent/* crates/term-app/assets/sounds/*
+Copyright: 2026 SevenShell contributors
+License: Apache-2.0
+ See /usr/share/common-licenses/Apache-2.0.
+
+Files: crates/term-mcp/src/caller.rs
+Copyright: 2026 SevenShell contributors
+License: Apache-2.0
+ Adapted from upstream MetroTerm. The license is included in
+ /usr/share/doc/metroterm/term-mcp/UPSTREAM-LICENSE.
+
+Files: vendor/alacritty_terminal/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm/alacritty-terminal/LICENSE-APACHE.
+
+Files: vendor/gpui-pre-linux/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm/gpui-pre-linux/LICENSE-APACHE.
+
+Files: vendor/gpui-pre/*
+License: Apache-2.0
+ The license is included in /usr/share/doc/metroterm/gpui-pre/LICENSE-APACHE.

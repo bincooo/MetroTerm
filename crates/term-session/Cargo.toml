@@ -1,0 +1,17 @@
+[package]
+name = "term-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+term-panel-api.workspace = true
+gpui.workspace = true
+term-i18n.workspace = true
+term-theme.workspace = true
+term-ui.workspace = true
+serde_json.workspace = true

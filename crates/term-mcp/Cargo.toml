@@ -1,0 +1,28 @@
+[package]
+name = "term-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# 例外：mcp 存量有生产 unwrap（4），仅放行 unwrap；无 unsafe。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+expect_used = "deny"
+[dependencies]
+futures-util = "0.3"
+getrandom = "0.3"
+http = "1"
+serde.workspace = true
+axum = "0.8"
+serde_json.workspace = true
+regex.workspace = true
+subtle = "2.6"
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
+tokio-stream = "0.1"

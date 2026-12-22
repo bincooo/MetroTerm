@@ -1,0 +1,21 @@
+# Rust / Cargo build outputs
+/target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Runtime logs & local portable state
+/metroterm-portable/
+*.log
+
+CLAUDE.md
+/.claude/
+/releases/
+/docs/

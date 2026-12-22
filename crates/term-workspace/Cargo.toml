@@ -1,0 +1,18 @@
+[package]
+name = "term-workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+term-panel-api.workspace = true
+term-theme.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+term-i18n.workspace = true
+serde_json.workspace = true

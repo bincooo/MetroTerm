@@ -1,0 +1,130 @@
+[workspace]
+members = [
+    "crates/term-theme",
+    "crates/term-i18n",
+    "crates/term-ui",
+    "crates/term-vt",
+    "crates/term-core",
+    "crates/term-lock",
+    "crates/term-logging",
+    "crates/term-mcp",
+    "crates/term-agent",
+    "crates/term-sender",
+    "crates/term-tunnels",
+    "crates/term-explorer",
+    "crates/term-session",
+    "crates/term-monitor",
+    "crates/term-files",
+    "crates/term-panel-api",
+    "crates/term-workspace",
+    "crates/term-util",
+    "crates/term-terminal",
+    "crates/term-app",
+]
+default-members = ["crates/term-app"]
+exclude = ["vendor/icy-sixel", "vendor/gpui-pre-linux"]
+resolver = "2"
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0 OR MIT"
+
+[workspace.dependencies]
+# Internal workspace crates (layered architecture inspired by OxideTerm)
+term-theme = { path = "crates/term-theme" }
+term-i18n = { path = "crates/term-i18n" }
+term-ui = { path = "crates/term-ui" }
+term-vt = { path = "crates/term-vt" }
+term-core = { path = "crates/term-core" }
+term-lock = { path = "crates/term-lock" }
+term-logging = { path = "crates/term-logging" }
+term-mcp = { path = "crates/term-mcp" }
+term-agent = { path = "crates/term-agent" }
+term-sender = { path = "crates/term-sender" }
+term-tunnels = { path = "crates/term-tunnels" }
+term-explorer = { path = "crates/term-explorer" }
+term-session = { path = "crates/term-session" }
+term-monitor = { path = "crates/term-monitor" }
+term-files = { path = "crates/term-files" }
+term-panel-api = { path = "crates/term-panel-api" }
+term-workspace = { path = "crates/term-workspace" }
+term-util = { path = "crates/term-util" }
+term-terminal = { path = "crates/term-terminal" }
+
+# Desktop GPUI primitives and platform backend
+gpui = { package = "gpui-pre", version = "=0.3.14" }
+gpui-platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["font-kit", "wayland", "runtime_shaders", "x11", "inspector"] }
+vte = { version = "0.15", default-features = false }
+
+# PTY, Async Channels, Serialization & Utilities
+anyhow = "1.0"
+async-channel = "2.5"
+base64 = "0.22"
+bitflags = "2.6"
+flate2 = "1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6.0"
+libc = "0.2"
+log = "0.4"
+parking_lot = "0.12"
+portable-pty = "0.9"
+regex = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+unicode-width = "0.2"
+url = "2.5"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+# 新代码默认禁止 unsafe；确有需要 unsafe 的 crate（app/core/monitor/agent/vt/terminal）
+# 在各自 Cargo.toml 中显式 `unsafe_code = "allow"` 例外放行。
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+# 新代码默认禁止生产 unwrap/expect（clippy.toml 已豁免测试）；存量脏 crate 显式放行。
+unwrap_used = "deny"
+expect_used = "deny"
+
+# GUI dependencies (gpui, wgpu, alacritty_terminal, …) are unusably slow at the
+# default dev `opt-level = 0`: the frame pipeline can't keep up with continuous
+# input, so typed text only appears when the key is released. Optimize the
+# dependencies in dev (and the workspace a little) so `cargo run` renders
+# smoothly; the first rebuild after changing this is slow, later ones are cached.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 16
+panic = "abort"
+strip = "symbols"
+opt-level = 2
+
+[profile.release.package.term-app]
+strip = "debuginfo"
+
+# NOTE: `gpui-pre` is resolved from crates.io (version = "=0.3.14").
+# `gpui-pre-linux` is a local copy of 0.3.14 with two patches: X11 mouse input is
+# clipped to the visible surface (transparent shadow margins must pass clicks
+# through), and window corners load the cursor theme's per-corner glyphs
+# (`top_left_corner`, ...) instead of the diagonal double arrow; see
+# `vendor/README.md`. `gpui-pre-wgpu` is a local copy of 0.3.14 whose fallback
+# chain checks glyph coverage on the upright regular face instead of whichever
+# face happens to come first in the font database.
+
+# Read-only primary-grid access and legacy alternate-screen compatibility.
+# (vendor/alacritty_terminal is the patched local copy and must stay patched.)
+[patch.crates-io]
+alacritty_terminal = { path = "vendor/alacritty_terminal" }
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+icy_sixel = { path = "vendor/icy-sixel" }

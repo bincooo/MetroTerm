@@ -1,0 +1,23 @@
+[package]
+name = "term-lock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# 例外：lock 存量有生产 unwrap（1），仅放行 unwrap；无 unsafe、无生产 expect。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "deny"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+expect_used = "deny"
+
+[dependencies]
+ring = "0.17.14"
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,14 @@
+[package]
+name = "term-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+term-theme.workspace = true
+unicode-segmentation = "1.13"

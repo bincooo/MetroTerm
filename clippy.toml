@@ -1,0 +1,6 @@
+# Clippy 配置：测试代码豁免 unwrap/expect/panic/dbg
+# 理由：生产代码通过 lint 分档收紧；测试里大量 unwrap/expect 属正常断言习惯。
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true

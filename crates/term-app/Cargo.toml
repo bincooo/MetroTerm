@@ -1,0 +1,66 @@
+[package]
+name = "term-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "metroterm"
+path = "src/main.rs"
+
+# 例外：app 层存量有生产 unsafe（56 处）/unwrap（303）/expect（160），暂全放行。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unsafe_code = "allow"
+
+[lints.clippy]
+collapsible_if = "allow"
+dbg_macro = "deny"
+todo = "warn"
+unwrap_used = "allow"
+expect_used = "allow"
+
+[dependencies]
+image = "0.25.10"
+anyhow.workspace = true
+async-channel.workspace = true
+gpui.workspace = true
+gpui-platform.workspace = true
+log.workspace = true
+libc.workspace = true
+open = "5.4"
+rodio = { version = "0.20", default-features = false, features = ["wav"] }
+tempfile = "3.27"
+dirs.workspace = true
+term-files.workspace = true
+term-i18n.workspace = true
+term-lock.workspace = true
+term-logging.workspace = true
+chrono.workspace = true
+term-terminal.workspace = true
+term-mcp.workspace = true
+term-panel-api.workspace = true
+term-sender.workspace = true
+term-tunnels.workspace = true
+term-explorer.workspace = true
+term-session.workspace = true
+term-monitor.workspace = true
+term-util.workspace = true
+term-core.workspace = true
+term-theme.workspace = true
+term-ui.workspace = true
+term-vt.workspace = true
+term-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1.8"
+url.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6.2"
+x11rb = { version = "0.13.2", features = ["screensaver"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem"] }
+

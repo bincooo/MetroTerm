@@ -126,10 +126,9 @@ MetroTerm 把配置保存在 `~/.metroterm/` 目录中：
 
 ## 文档
 
-- [rules/FEATURES.md](rules/FEATURES.md)：功能细节、快捷键、测试场景与安全限制。
 - [rules/ARCHITECTURE.md](rules/ARCHITECTURE.md)：工作台布局、Crate 分层与主题体系。
 - [rules/BUILD_AND_TEST.md](rules/BUILD_AND_TEST.md)：构建环境、测试命令与打包流程。
-- [rules/CODING.md](rules/CODING.md)、[rules/STYLED.md](rules/STYLED.md)：编码规范与样式约定。
+- [rules/STYLED.md](rules/STYLED.md)：样式约定。
 
 ## 许可证
 

@@ -12,14 +12,14 @@ impl Workbench {
         panel_children: impl FnOnce(gpui::Div) -> gpui::Div,
     ) -> gpui::Stateful<gpui::Div> {
         let panel = panel_children(
-            dialogs::modal_card(ui, 480.0).child(create_dialog_embedded_titlebar(
+            dialog::modal_card(ui, 480.0).child(create_dialog_embedded_titlebar(
                 ui,
                 category,
                 title,
                 div(),
             )),
         );
-        dialogs::modal_backdrop(id).child(panel)
+        dialog::modal_backdrop(id).child(panel)
     }
 
     fn clear_ssh_password_state(&mut self) {

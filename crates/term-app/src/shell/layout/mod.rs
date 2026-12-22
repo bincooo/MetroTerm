@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::shell) mod focus;
-pub(in crate::shell) mod panels;
+pub(in crate::shell) mod panel;
 pub(in crate::shell) mod split;
 
 impl Workbench {

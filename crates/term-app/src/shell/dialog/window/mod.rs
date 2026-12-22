@@ -1,6 +1,6 @@
-//! 通用对话框窗口：构造、选择弹层、键盘处理（`keys.rs`）与渲染（`render.rs`）。
+//! 通用对话框窗口：构造、选择弹层、键盘处理（`key.rs`）与渲染（`render.rs`）。
 
-mod keys;
+mod key;
 mod render;
 
 use super::*;

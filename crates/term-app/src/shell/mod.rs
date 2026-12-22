@@ -1,15 +1,14 @@
 //! Root `Workbench` GPUI Entity assembling all 4 MetroTerm zones + full-width StatusBar,
 //! interactive 4px drag splitters, Chinese Metro menus, crisp vector SVG icons, and modal dialogs.
 
-mod dialogs;
+mod dialog;
 mod explorer;
 mod files;
 mod lifecycle;
 mod render;
 mod session;
-mod sessions;
 mod settings;
-mod snippets;
+mod snippet;
 mod terminal;
 
 mod agent;
@@ -25,24 +24,24 @@ mod mcp;
 mod menu_state;
 mod monitor;
 mod panel_host;
-mod panel_plugins;
+mod panel_plugin;
 mod preferences;
 mod proxy_state;
 mod scroll_state;
 mod sender;
 #[cfg(test)]
 mod tests;
-mod tunnels;
-use chrome::menus::{
+mod tunnel;
+use chrome::menu::{
     clear_shortcut_status, menu_entry, pane_switch_row, popup_menu_height_at_scale, tab_menu_row,
     terminal_tab_menu_entries, terminal_text_context_height, terminal_text_context_rows,
     terminal_text_context_width, terminal_text_menu_entries, top_menu_left,
 };
 #[cfg(test)]
-use chrome::menus::{popup_menu_height, top_menu_height};
+use chrome::menu::{popup_menu_height, top_menu_height};
 #[cfg(test)]
-use chrome::popovers::{compact_shadow_hit, shadowed_popup_bounds, submenu_shadowed_popup_bounds};
-use chrome::popovers::{
+use chrome::popover::{compact_shadow_hit, shadowed_popup_bounds, submenu_shadowed_popup_bounds};
+use chrome::popover::{
     dismiss_compact_shadow_click, is_context_popup, native_popup_origin, pane_split_row,
     shadowed_popup_bounds_scaled, submenu_shadowed_popup_bounds_scaled, window_menu_row,
     workbench_popup_options,
@@ -55,14 +54,14 @@ use chrome::window::{apply_shadow_margins, clamp_popup_to_work_area};
 use chrome::{ime, opacity};
 use focus::{FocusOptions, FocusRuntime};
 #[cfg(test)]
-use layout::panels;
+use layout::panel;
 use layout::{focus, split as split_navigation};
 use lifecycle::available_local_shells;
 use mcp::{control as mcp_control, write as mcp_write};
-pub(in crate::shell) use panel_plugins::PanelRegistry;
+pub(in crate::shell) use panel_plugin::PanelRegistry;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use sessions::{is_tmux_command, workspace_tooltip};
+use session::{is_tmux_command, workspace_tooltip};
 use settings::appearance::is_builtin_terminal_theme_path;
 use split_navigation::{Direction as SplitDirection, split_area_label};
 use std::cell::{Cell, RefCell};

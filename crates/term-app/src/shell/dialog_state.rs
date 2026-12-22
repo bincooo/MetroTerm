@@ -4,7 +4,7 @@
 
 use gpui::WindowHandle;
 
-use super::dialogs;
+use super::dialog;
 use super::{ActiveModal, ActiveTextInput, MetroDialogWindow, WindowDialog};
 
 /// 对话框状态。由 `Workbench` 持有。
@@ -15,7 +15,7 @@ pub(crate) struct DialogState {
         WindowHandle<MetroDialogWindow>,
         ActiveTextInput,
     )>,
-    pub(crate) confirmation_window: Option<WindowHandle<dialogs::confirm::NativeCloseConfirmation>>,
+    pub(crate) confirmation_window: Option<WindowHandle<dialog::confirm::NativeCloseConfirmation>>,
     pub(crate) confirmation_saved_input: ActiveTextInput,
     pub(crate) window_dialog: Option<WindowDialog>,
     pub(crate) native_confirmation_open: bool,

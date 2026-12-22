@@ -2067,7 +2067,7 @@ fn modal_stack_blocks_lower_windows_and_restores_settings_draft() {
                             cx.windows()
                                 .into_iter()
                                 .find_map(|w| {
-                                    w.downcast::<crate::shell::dialogs::confirm::NativeCloseConfirmation>()
+                                    w.downcast::<crate::shell::dialog::confirm::NativeCloseConfirmation>()
                                 })
                                 .map(Into::into)
                         })

@@ -409,7 +409,7 @@ fn drag_panel_between_docks_keeps_workspaces_isolated() {
 #[test]
 #[ignore = "requires isolated X11 and a local PTY"]
 fn drag_panel_tab_within_pane_lands_at_the_drop_position() {
-    use crate::shell::panels::DockTabDropTarget;
+    use crate::shell::panel::DockTabDropTarget;
     let result = Arc::new(Mutex::new(None::<Result<(), String>>));
     let output = result.clone();
     crate::desktop_application().run(move |app| {
@@ -1357,7 +1357,7 @@ fn closing_background_workspace_requires_confirmation_and_keeps_current_session(
 #[test]
 #[ignore = "requires isolated X11 and real PTYs"]
 fn native_close_confirmations_cancel_and_confirm() {
-    use crate::shell::dialogs::confirm::NativeCloseConfirmation;
+    use crate::shell::dialog::confirm::NativeCloseConfirmation;
     use gpui::Keystroke;
     let result = Arc::new(Mutex::new(None::<Result<(), String>>));
     let output = result.clone();

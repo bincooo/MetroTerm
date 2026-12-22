@@ -529,7 +529,7 @@ impl Workbench {
                 cx.stop_propagation();
             }))
             .child(match view {
-                LockView::Setup => dialogs::modal_card(ui, 480.0)
+                LockView::Setup => dialog::modal_card(ui, 480.0)
                     .child(create_dialog_embedded_titlebar(ui, i18n("Preferences"), i18n(if protected { "Change lock password" } else { "SET LOCK PASSWORD" }),
                         div()))
                     .child(create_dialog_padded_content()

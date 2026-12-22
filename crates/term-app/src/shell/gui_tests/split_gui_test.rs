@@ -91,7 +91,7 @@ fn split_shortcuts_preserve_sessions_and_reject_unknown_keys() {
                     }
                     let confirmation = app.update(|cx| {
                         cx.windows().into_iter().find_map(|h| {
-                            h.downcast::<crate::shell::dialogs::confirm::NativeCloseConfirmation>()
+                            h.downcast::<crate::shell::dialog::confirm::NativeCloseConfirmation>()
                         })
                     });
                     if let Some(confirmation) = confirmation {

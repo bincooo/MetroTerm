@@ -1,6 +1,6 @@
-//! 窗口外壳、窗口边框与尺寸调整（含各原生弹出窗口渲染，见 `popups.rs`）。
+//! 窗口外壳、窗口边框与尺寸调整（含各原生弹出窗口渲染，见 `popup.rs`）。
 
-mod popups;
+mod popup;
 
 use super::*;
 

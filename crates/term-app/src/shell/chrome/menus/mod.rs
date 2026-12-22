@@ -286,42 +286,66 @@ pub(in crate::shell) fn terminal_tab_context_rows(
     ]
 }
 
-/// Shared chrome for a Filer row-context menu row: always icon, dimmed when
-/// disabled. Callers chain `.on_click(...)`.
-pub(in crate::shell) fn filer_context_row(
-    id: (&'static str, usize),
-    icon: IconName,
-    label: &'static str,
-    hint: &'static str,
-    enabled: bool,
+/// A menu row with the separator that precedes it, if any.
+pub(in crate::shell) fn menu_entry(
+    separator_before: bool,
+    row: impl IntoElement,
     ui: &UiTokens,
-) -> gpui::Stateful<gpui::Div> {
-    create_menu_row(id, gpui::transparent_black())
-        .gap(px(8.0))
-        .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
+) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .when(separator_before, |el| el.child(create_menu_separator(ui)))
+        .child(row)
+}
+
+/// Rows of the terminal tab context menu; `on_click` builds each enabled row's handler.
+pub(in crate::shell) fn terminal_tab_menu_entries<L>(
+    id: &'static str,
+    can_restore: bool,
+    can_move: bool,
+    ui: &UiTokens,
+    on_click: impl Fn(usize) -> L,
+) -> Vec<gpui::Div>
+where
+    L: Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+{
+    terminal_tab_context_rows(can_restore, can_move)
+        .into_iter()
+        .map(|(action, icon, label, hint, enabled)| {
+            let row = tab_menu_row((id, action), icon, label, hint, enabled, ui)
+                .when(enabled, |el| el.on_click(on_click(action)));
+            menu_entry(matches!(action, 2 | 5 | 7), row, ui)
         })
-        .when(!enabled, |el| el.opacity(0.45))
-        .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(term_ui::ui_text_size(11.5))
-                .text_color(to_hsla(ui.ink))
-                .child(i18n(label)),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(term_ui::ui_text_size(11.0))
-                .text_color(to_hsla(ui.muted))
-                .child(hint),
-        )
+        .collect()
+}
+
+/// Rows of the terminal text context menu; `on_click` builds each enabled row's handler.
+pub(in crate::shell) fn terminal_text_menu_entries<L>(
+    id: &'static str,
+    selected: bool,
+    has_line: bool,
+    ui: &UiTokens,
+    on_click: impl Fn(usize) -> L,
+) -> Vec<gpui::Div>
+where
+    L: Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+{
+    terminal_text_context_rows(selected, has_line)
+        .into_iter()
+        .map(|item| {
+            let row = term_ui::create_icon_menu_row(
+                (id, item.action),
+                item.icon,
+                i18n(item.label),
+                item.hint,
+                item.enabled,
+                ui,
+            )
+            .when(item.enabled, |el| el.on_click(on_click(item.action)));
+            menu_entry(item.separator_before, row, ui)
+        })
+        .collect()
 }
 
 /// Shared chrome for a pane-switch row: 14x14 check slot (6x6 `menu_check`

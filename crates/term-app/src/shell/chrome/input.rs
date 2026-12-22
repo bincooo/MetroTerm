@@ -1,21 +1,80 @@
 use super::*;
+use term_ui::TextEdit;
+
+/// Limits of a numeric settings field.
+struct NumberRange {
+    min: f64,
+    max: f64,
+    /// Arrow key increment, ten times larger with Shift.
+    step: f64,
+    /// Typed fractions are rounded rather than truncated.
+    round: bool,
+}
+
+fn number_range(field: &str) -> Option<NumberRange> {
+    let (min, max, step, round) = match field {
+        "ns-port" | "ns-default-ssh-port" | "ns-proxy-port" | "pref-mcp-port" => {
+            (1.0, 65535.0, 1.0, false)
+        }
+        "ns-baud" => (1.0, 4_000_000.0, 1200.0, false),
+        "set-font-size" | "pref-font-size" => (10.0, 24.0, 1.0, true),
+        "pref-ui-font-size" => (10.0, 16.0, 1.0, true),
+        "pref-scrollback" => (1_000.0, 200_000.0, 1000.0, false),
+        "pref-lock-idle" => (0.0, 1440.0, 1.0, false),
+        "log-size" => (0.0, 1024.0, 1.0, false),
+        "log-keep" => (0.0, 20.0, 1.0, false),
+        _ => return None,
+    };
+    Some(NumberRange {
+        min,
+        max,
+        step,
+        round,
+    })
+}
 
 impl Workbench {
     pub(in crate::shell) fn number_value_text(&self, field: &str) -> String {
+        self.number_value(field)
+            .map_or_else(String::new, |value| format!("{value:.0}"))
+    }
+
+    fn number_value(&self, field: &str) -> Option<f64> {
+        Some(match field {
+            "ns-port" => self.draft_state.draft_session_port.into(),
+            "ns-default-ssh-port" => self.draft_state.draft_default_ssh_port.into(),
+            "ns-baud" => self.draft_state.draft_serial.baud_rate.into(),
+            "ns-proxy-port" => self.proxy_state.draft_proxy_port.into(),
+            "set-font-size" => self.layout.font_size_px.into(),
+            "pref-font-size" => self.preferences_draft.font_size_px.into(),
+            "pref-ui-font-size" => self.preferences_draft.ui_font_size.into(),
+            "pref-scrollback" => self.preferences_draft.scrollback_lines.into(),
+            "pref-mcp-port" => self.preferences_draft.mcp.port.into(),
+            "pref-lock-idle" => self.preferences_draft.lock_idle_minutes.into(),
+            "log-size" => self.log_draft.max_size_mb.into(),
+            "log-keep" => self.log_draft.keep.into(),
+            _ => return None,
+        })
+    }
+
+    /// Stores a value already limited to the field's [`number_range`].
+    fn set_number_value(&mut self, field: &str, value: f64, cx: &mut Context<Self>) {
         match field {
-            "ns-port" => self.draft_state.draft_session_port.to_string(),
-            "ns-default-ssh-port" => self.draft_state.draft_default_ssh_port.to_string(),
-            "ns-baud" => self.draft_state.draft_serial.baud_rate.to_string(),
-            "ns-proxy-port" => self.proxy_state.draft_proxy_port.to_string(),
-            "set-font-size" => format!("{:.0}", self.layout.font_size_px),
-            "pref-font-size" => format!("{:.0}", self.preferences_draft.font_size_px),
-            "pref-ui-font-size" => self.preferences_draft.ui_font_size.to_string(),
-            "pref-scrollback" => self.preferences_draft.scrollback_lines.to_string(),
-            "pref-mcp-port" => self.preferences_draft.mcp.port.to_string(),
-            "pref-lock-idle" => self.preferences_draft.lock_idle_minutes.to_string(),
-            "log-size" => self.log_draft.max_size_mb.to_string(),
-            "log-keep" => self.log_draft.keep.to_string(),
-            _ => String::new(),
+            "ns-port" => self.draft_state.draft_session_port = value as u16,
+            "ns-default-ssh-port" => self.draft_state.draft_default_ssh_port = value as u16,
+            "ns-baud" => self.draft_state.draft_serial.baud_rate = value as u32,
+            "ns-proxy-port" => self.proxy_state.draft_proxy_port = value as u16,
+            "set-font-size" => {
+                self.update_terminal_font_size(value as f32 - self.layout.font_size_px, cx)
+            }
+            "pref-font-size" => self.preferences_draft.font_size_px = value as f32,
+            "pref-ui-font-size" => self.preferences_draft.ui_font_size = value as u32,
+            "pref-scrollback" => self.preferences_draft.scrollback_lines = value as u32,
+            "pref-mcp-port" => self.preferences_draft.mcp.port = value as u16,
+            "pref-lock-idle" => self.preferences_draft.lock_idle_minutes = value as u32,
+            "log-size" => self.log_draft.max_size_mb = value as u32,
+            "log-keep" => self.log_draft.keep = value as u32,
+            _ => {}
         }
     }
 
@@ -40,52 +99,17 @@ impl Workbench {
         let Some(draft) = self.number_draft.take() else {
             return;
         };
-        if let Ok(value) = draft.text.parse::<f64>() {
-            if value.is_finite() && value >= 0.0 {
-                match draft.field {
-                    "log-size" => {
-                        self.log_draft.max_size_mb = value.floor().clamp(0.0, 1024.0) as u32
-                    }
-                    "log-keep" => self.log_draft.keep = value.floor().clamp(0.0, 20.0) as u32,
-                    "ns-port" => {
-                        self.draft_state.draft_session_port =
-                            value.floor().clamp(1.0, 65535.0) as u16
-                    }
-                    "ns-default-ssh-port" => {
-                        self.draft_state.draft_default_ssh_port =
-                            value.floor().clamp(1.0, 65535.0) as u16
-                    }
-                    "ns-proxy-port" => {
-                        self.proxy_state.draft_proxy_port = value.floor().clamp(1.0, 65535.0) as u16
-                    }
-                    "ns-baud" => {
-                        self.draft_state.draft_serial.baud_rate =
-                            value.floor().clamp(1.0, 4_000_000.0) as u32
-                    }
-                    "set-font-size" => self.update_terminal_font_size(
-                        value.round().clamp(10.0, 24.0) as f32 - self.layout.font_size_px,
-                        cx,
-                    ),
-                    "pref-ui-font-size" => {
-                        self.preferences_draft.ui_font_size = value.round().clamp(10.0, 16.0) as u32
-                    }
-                    "pref-lock-idle" => {
-                        self.preferences_draft.lock_idle_minutes =
-                            value.floor().clamp(0.0, 1440.0) as u32
-                    }
-                    "pref-mcp-port" => {
-                        self.preferences_draft.mcp.port = value.floor().clamp(1.0, 65535.0) as u16
-                    }
-                    "pref-scrollback" => {
-                        self.preferences_draft.scrollback_lines =
-                            value.floor().clamp(1_000.0, 200_000.0) as u32
-                    }
-                    "pref-font-size" => {
-                        self.preferences_draft.font_size_px = value.round().clamp(10.0, 24.0) as f32
-                    }
-                    _ => {}
-                }
-            }
+        if let Ok(value) = draft.text.parse::<f64>()
+            && value.is_finite()
+            && value >= 0.0
+            && let Some(range) = number_range(draft.field)
+        {
+            let value = if range.round {
+                value.round()
+            } else {
+                value.floor()
+            };
+            self.set_number_value(draft.field, value.clamp(range.min, range.max), cx);
         }
     }
 
@@ -132,60 +156,14 @@ impl Workbench {
             } else {
                 -mult
             };
-            match field {
-                "ns-port" => {
-                    self.draft_state.draft_session_port =
-                        (i32::from(self.draft_state.draft_session_port) + delta)
-                            .clamp(1, i32::from(u16::MAX)) as u16
-                }
-                "ns-default-ssh-port" => {
-                    self.draft_state.draft_default_ssh_port =
-                        (i32::from(self.draft_state.draft_default_ssh_port) + delta).clamp(1, 65535)
-                            as u16
-                }
-                "ns-baud" => {
-                    self.draft_state.draft_serial.baud_rate =
-                        (i64::from(self.draft_state.draft_serial.baud_rate)
-                            + i64::from(delta) * 1200)
-                            .clamp(1, 4_000_000) as u32
-                }
-                "set-font-size" => self.update_terminal_font_size(delta as f32, cx),
-                "pref-font-size" => {
-                    self.preferences_draft.font_size_px =
-                        (self.preferences_draft.font_size_px + delta as f32).clamp(10.0, 24.0)
-                }
-                "pref-ui-font-size" => {
-                    self.preferences_draft.ui_font_size =
-                        (self.preferences_draft.ui_font_size as i32 + delta).clamp(10, 16) as u32
-                }
-                "pref-lock-idle" => {
-                    self.preferences_draft.lock_idle_minutes =
-                        (i64::from(self.preferences_draft.lock_idle_minutes) + i64::from(delta))
-                            .clamp(0, 1440) as u32
-                }
-                "pref-mcp-port" => {
-                    self.preferences_draft.mcp.port =
-                        (i32::from(self.preferences_draft.mcp.port) + delta).clamp(1, 65535) as u16
-                }
-                "pref-scrollback" => {
-                    self.preferences_draft.scrollback_lines =
-                        (i64::from(self.preferences_draft.scrollback_lines)
-                            + i64::from(delta) * 1000)
-                            .clamp(1_000, 200_000) as u32
-                }
-                "ns-proxy-port" => {
-                    self.proxy_state.draft_proxy_port =
-                        (i32::from(self.proxy_state.draft_proxy_port) + delta).clamp(1, 65535)
-                            as u16
-                }
-                "log-size" => {
-                    self.log_draft.max_size_mb =
-                        (self.log_draft.max_size_mb as i32 + delta).clamp(0, 1024) as u32
-                }
-                "log-keep" => {
-                    self.log_draft.keep = (self.log_draft.keep as i32 + delta).clamp(0, 20) as u32
-                }
-                _ => {}
+            // The live terminal size steps by delta, keeping any fraction from the config.
+            if field == "set-font-size" {
+                self.update_terminal_font_size(delta as f32, cx);
+            } else if let (Some(range), Some(value)) =
+                (number_range(field), self.number_value(field))
+            {
+                let value = (value + f64::from(delta) * range.step).clamp(range.min, range.max);
+                self.set_number_value(field, value, cx);
             }
             self.number_draft = Some(NumberDraft::new(field, self.number_value_text(field)));
         } else {
@@ -467,129 +445,41 @@ impl Workbench {
         let (anchor, cursor) = self.edit_selection(self.active_input, &text);
         self.edit_anchor = anchor;
         self.edit_cursor = cursor;
-        let lo = anchor.min(cursor);
-        let hi = anchor.max(cursor);
+        let field = self.active_input;
+        let mut edit = TextEdit::new(&mut text, &mut self.edit_anchor, &mut self.edit_cursor);
         let cmd = ks.modifiers.control || ks.modifiers.platform;
-        let name = ks.key.to_ascii_lowercase();
-        if cmd && name == "a" {
-            self.edit_anchor = 0;
-            self.edit_cursor = text.len();
-        } else if cmd && (name == "c" || name == "x") {
-            if lo != hi
-                && !matches!(
-                    self.active_input,
-                    ActiveTextInput::LockPassword
-                        | ActiveTextInput::LockConfirm
-                        | ActiveTextInput::LockCurrent
-                        | ActiveTextInput::SshPassword
-                        | ActiveTextInput::ProxyTestPassword
-                        | ActiveTextInput::NewSessionPassword
-                        | ActiveTextInput::JumpHostPassword
-                )
-            {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text[lo..hi].to_owned()));
-                if name == "x" {
-                    text.replace_range(lo..hi, "");
-                    self.edit_cursor = lo;
-                    self.edit_anchor = lo;
+        let shift = ks.modifiers.shift;
+        match ks.key.to_ascii_lowercase().as_str() {
+            "a" if cmd => edit.select_all(),
+            name @ ("c" | "x") if cmd => {
+                if !field.is_password() {
+                    edit.copy(name == "x", cx);
                 }
             }
-        } else if matches!(
-            name.as_str(),
-            "left"
-                | "arrowleft"
-                | "right"
-                | "arrowright"
-                | "home"
-                | "end"
-                | "up"
-                | "arrowup"
-                | "down"
-                | "arrowdown"
-        ) {
-            let next = match name.as_str() {
-                "left" | "arrowleft" => {
-                    if lo != hi && !ks.modifiers.shift {
-                        lo
-                    } else {
-                        if cmd {
-                            term_ui::previous_word(&text, cursor)
-                        } else {
-                            term_ui::previous_grapheme(&text, cursor)
-                        }
-                    }
-                }
-                "right" | "arrowright" => {
-                    if lo != hi && !ks.modifiers.shift {
-                        hi
-                    } else {
-                        if cmd {
-                            term_ui::next_word(&text, cursor)
-                        } else {
-                            term_ui::next_grapheme(&text, cursor)
-                        }
-                    }
-                }
-                "home" => text[..cursor].rfind('\n').map_or(0, |i| i + 1),
-                "end" => text[cursor..].find('\n').map_or(text.len(), |i| cursor + i),
-                _ => cursor,
-            };
-            if !ks.modifiers.shift {
-                self.edit_anchor = next;
-            }
-            self.edit_cursor = next;
-        } else {
-            let replacement = if cmd && name == "v" {
-                cx.read_from_clipboard().and_then(|v| v.text())
-            } else if !cmd && !ks.modifiers.alt {
-                ks.key_char.clone()
-            } else {
-                None
-            };
-            if let Some(value) = replacement {
-                let value = value.lines().next().unwrap_or("").to_owned();
-                if matches!(
-                    self.active_input,
-                    ActiveTextInput::SshPassword
-                        | ActiveTextInput::ProxyTestPassword
-                        | ActiveTextInput::NewSessionPassword
-                        | ActiveTextInput::JumpHostPassword
-                ) && text.len() - (hi - lo) + value.len() > 4096
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if matches!(
-                    self.active_input,
-                    ActiveTextInput::TerminalFont | ActiveTextInput::UiFont
-                ) && (text.len() - (hi - lo) + value.len() > 256
-                    || value.chars().any(char::is_control))
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                text.replace_range(lo..hi, &value);
-                self.edit_cursor = lo + value.len();
-                self.edit_anchor = self.edit_cursor;
-            } else if name == "backspace" || name == "delete" {
-                let range = if lo != hi {
-                    lo..hi
-                } else if name == "backspace" {
-                    (if cmd {
-                        term_ui::previous_word(&text, cursor)
-                    } else {
-                        term_ui::previous_grapheme(&text, cursor)
-                    })..cursor
+            "left" | "arrowleft" => edit.move_left(shift, cmd),
+            "right" | "arrowright" => edit.move_right(shift, cmd),
+            "home" => edit.move_to(term_ui::line_start(edit.text, *edit.cursor), shift),
+            "end" => edit.move_to(term_ui::line_end(edit.text, *edit.cursor), shift),
+            // Fields are edited as one line: vertical arrows only collapse the selection.
+            "up" | "arrowup" | "down" | "arrowdown" => edit.move_to(*edit.cursor, shift),
+            name => {
+                let replacement = if cmd && name == "v" {
+                    cx.read_from_clipboard().and_then(|v| v.text())
+                } else if !cmd && !ks.modifiers.alt {
+                    ks.key_char.clone()
                 } else {
-                    cursor..(if cmd {
-                        term_ui::next_word(&text, cursor)
-                    } else {
-                        term_ui::next_grapheme(&text, cursor)
-                    })
+                    None
                 };
-                self.edit_cursor = range.start;
-                self.edit_anchor = range.start;
-                text.replace_range(range, "");
+                if let Some(value) = replacement {
+                    let value = value.lines().next().unwrap_or("").to_owned();
+                    if !field.accepts_edit(edit.text.len(), edit.selection().len(), &value) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    edit.insert(&value);
+                } else if name == "backspace" || name == "delete" {
+                    edit.delete(name == "delete", cmd);
+                }
             }
         }
         self.ime_set_text(cx, std::mem::take(&mut *text));
@@ -689,5 +579,3 @@ impl Workbench {
         }
     }
 }
-
-impl Workbench {}

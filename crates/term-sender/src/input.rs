@@ -1,116 +1,16 @@
 //! Keyboard and IME editing for the Sender panel's editor and number fields.
 use crate::{ActiveField, NumberDraft, NumberField, Panel};
-use gpui::{Bounds, Context, EntityInputHandler, Pixels, UTF16Selection, Window, point, px, size};
+use gpui::{Bounds, Context, Pixels, Window, point, px};
 use std::ops::Range;
 use term_i18n::i18n;
-
-fn utf16_to_byte(text: &str, offset: usize) -> usize {
-    let mut units = 0;
-    for (byte, ch) in text.char_indices() {
-        if units + ch.len_utf16() > offset {
-            return byte;
-        }
-        units += ch.len_utf16();
-    }
-    text.len()
-}
-
-fn byte_to_utf16(text: &str, offset: usize) -> usize {
-    let mut end = offset.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].encode_utf16().count()
-}
-
-fn utf16_range(text: &str, range: Range<usize>) -> Range<usize> {
-    let start = utf16_to_byte(text, range.start);
-    let end = utf16_to_byte(text, range.end).max(start);
-    start..end
-}
+use term_ui::{ImeTextField, TextEdit};
 
 impl Panel {
     pub(crate) fn editor_selection(&self, text: &str) -> (usize, usize) {
         if self.active_field != ActiveField::Editor {
             return (text.len(), text.len());
         }
-        let clamp = |n: usize| {
-            let mut n = n.min(text.len());
-            while !text.is_char_boundary(n) {
-                n -= 1;
-            }
-            n
-        };
-        (clamp(self.edit_anchor), clamp(self.state.cursor))
-    }
-
-    fn ime_text(&self) -> Option<&str> {
-        (self.active_field == ActiveField::Editor).then_some(self.state.buffer.as_str())
-    }
-
-    fn ime_text_mut(&mut self) -> Option<&mut String> {
-        (self.active_field == ActiveField::Editor).then_some(&mut self.state.buffer)
-    }
-
-    fn ime_marked_utf16(&self) -> Option<Range<usize>> {
-        if self.ime_field != self.active_field {
-            return None;
-        }
-        let text = self.ime_text()?;
-        let range = self.ime_marked.as_ref()?;
-        Some(byte_to_utf16(text, range.start)..byte_to_utf16(text, range.end))
-    }
-
-    fn ime_replace(
-        &mut self,
-        range: Option<Range<usize>>,
-        replacement: &str,
-        marked: bool,
-        new_selection: Option<Range<usize>>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(current) = self.ime_text().map(str::to_owned) else {
-            return;
-        };
-        let (anchor, cursor) = self.editor_selection(&current);
-        let replace = range
-            .map(|r| utf16_range(&current, r))
-            .or_else(|| {
-                (self.ime_field == self.active_field)
-                    .then(|| self.ime_marked.clone())
-                    .flatten()
-            })
-            .unwrap_or(anchor.min(cursor)..anchor.max(cursor));
-        let clean = replacement.replace("\r\n", "\n").replace('\r', "\n");
-        let start = replace.start;
-        let Some(text) = self.ime_text_mut() else {
-            return;
-        };
-        if replace.end > text.len()
-            || !text.is_char_boundary(replace.start)
-            || !text.is_char_boundary(replace.end)
-        {
-            return;
-        }
-        text.replace_range(replace, &clean);
-        let new_cursor = start
-            + new_selection
-                .as_ref()
-                .map_or(clean.len(), |r| utf16_to_byte(&clean, r.end));
-        let new_anchor = start
-            + new_selection
-                .as_ref()
-                .map_or(clean.len(), |r| utf16_to_byte(&clean, r.start));
-        self.edit_anchor = new_anchor;
-        self.state.cursor = new_cursor;
-        self.ime_field = ActiveField::Editor;
-        self.ime_marked = if marked && !clean.is_empty() {
-            Some(start..start + clean.len())
-        } else {
-            None
-        };
-        self.caret_on = true;
-        cx.notify();
+        term_ui::clamp_selection(text, self.edit_anchor, self.state.cursor)
     }
 
     pub(crate) fn handle_number_key(
@@ -195,121 +95,36 @@ impl Panel {
         let (anchor, cursor) = self.editor_selection(&text);
         self.edit_anchor = anchor;
         self.state.cursor = cursor;
-        let lo = anchor.min(cursor);
-        let hi = anchor.max(cursor);
+        let mut edit = TextEdit::new(&mut text, &mut self.edit_anchor, &mut self.state.cursor);
         let cmd = ks.modifiers.control || ks.modifiers.platform;
-        let name = ks.key.to_ascii_lowercase();
-        if cmd && name == "a" {
-            self.edit_anchor = 0;
-            self.state.cursor = text.len();
-        } else if cmd && (name == "c" || name == "x") {
-            if lo != hi {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text[lo..hi].to_string()));
-                if name == "x" {
-                    text.replace_range(lo..hi, "");
-                    self.state.cursor = lo;
-                    self.edit_anchor = lo;
-                }
-            }
-        } else if matches!(
-            name.as_str(),
-            "left"
-                | "arrowleft"
-                | "right"
-                | "arrowright"
-                | "home"
-                | "end"
-                | "up"
-                | "arrowup"
-                | "down"
-                | "arrowdown"
-        ) {
-            let next = match name.as_str() {
-                "left" | "arrowleft" => {
-                    if lo != hi && !ks.modifiers.shift {
-                        lo
-                    } else if cmd {
-                        term_ui::previous_word(&text, cursor)
-                    } else {
-                        term_ui::previous_grapheme(&text, cursor)
-                    }
-                }
-                "right" | "arrowright" => {
-                    if lo != hi && !ks.modifiers.shift {
-                        hi
-                    } else if cmd {
-                        term_ui::next_word(&text, cursor)
-                    } else {
-                        term_ui::next_grapheme(&text, cursor)
-                    }
-                }
-                "home" => text[..cursor].rfind('\n').map_or(0, |i| i + 1),
-                "end" => text[cursor..].find('\n').map_or(text.len(), |i| cursor + i),
-                _ => {
-                    let start = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
-                    let col = text[start..cursor].chars().count();
-                    let target = if name == "up" || name == "arrowup" {
-                        (start > 0).then(|| {
-                            let end = start - 1;
-                            let first = text[..end].rfind('\n').map_or(0, |i| i + 1);
-                            (first, end)
-                        })
-                    } else {
-                        text[cursor..].find('\n').map(|i| {
-                            let first = cursor + i + 1;
-                            let end = text[first..].find('\n').map_or(text.len(), |j| first + j);
-                            (first, end)
-                        })
-                    };
-                    target.map_or(cursor, |(first, end)| {
-                        first
-                            + text[first..end]
-                                .char_indices()
-                                .nth(col)
-                                .map_or(end - first, |(i, _)| i)
-                    })
-                }
-            };
-            if !ks.modifiers.shift {
-                self.edit_anchor = next;
-            }
-            self.state.cursor = next;
-        } else {
-            let replacement = if cmd && name == "v" {
-                cx.read_from_clipboard().and_then(|v| v.text())
-            } else if !cmd && !ks.modifiers.alt && name == "enter" {
-                Some("\n".to_string())
-            } else if !cmd && !ks.modifiers.alt && name == "tab" {
-                Some("  ".to_string())
-            } else if !cmd && !ks.modifiers.alt {
-                ks.key_char.clone()
-            } else {
-                None
-            };
-            if let Some(value) = replacement {
-                let value = value.replace("\r\n", "\n").replace('\r', "\n");
-                text.replace_range(lo..hi, &value);
-                self.state.cursor = lo + value.len();
-                self.edit_anchor = self.state.cursor;
-            } else if name == "backspace" || name == "delete" {
-                let range = if lo != hi {
-                    lo..hi
-                } else if name == "backspace" {
-                    (if cmd {
-                        term_ui::previous_word(&text, cursor)
-                    } else {
-                        term_ui::previous_grapheme(&text, cursor)
-                    })..cursor
+        let shift = ks.modifiers.shift;
+        match ks.key.to_ascii_lowercase().as_str() {
+            "a" if cmd => edit.select_all(),
+            name @ ("c" | "x") if cmd => edit.copy(name == "x", cx),
+            "left" | "arrowleft" => edit.move_left(shift, cmd),
+            "right" | "arrowright" => edit.move_right(shift, cmd),
+            "home" => edit.move_to(term_ui::line_start(edit.text, *edit.cursor), shift),
+            "end" => edit.move_to(term_ui::line_end(edit.text, *edit.cursor), shift),
+            "up" | "arrowup" => edit.move_to(line_above(edit.text, *edit.cursor), shift),
+            "down" | "arrowdown" => edit.move_to(line_below(edit.text, *edit.cursor), shift),
+            name => {
+                let plain = !cmd && !ks.modifiers.alt;
+                let replacement = if cmd && name == "v" {
+                    cx.read_from_clipboard().and_then(|v| v.text())
+                } else if plain && name == "enter" {
+                    Some("\n".to_string())
+                } else if plain && name == "tab" {
+                    Some("  ".to_string())
+                } else if plain {
+                    ks.key_char.clone()
                 } else {
-                    cursor..(if cmd {
-                        term_ui::next_word(&text, cursor)
-                    } else {
-                        term_ui::next_grapheme(&text, cursor)
-                    })
+                    None
                 };
-                self.state.cursor = range.start;
-                self.edit_anchor = range.start;
-                text.replace_range(range, "");
+                if let Some(value) = replacement {
+                    edit.insert(&normalize_newlines(&value));
+                } else if name == "backspace" || name == "delete" {
+                    edit.delete(name == "delete", cmd);
+                }
             }
         }
         self.state.buffer = text;
@@ -386,101 +201,109 @@ impl Panel {
     }
 }
 
-impl EntityInputHandler for Panel {
-    fn text_for_range(
-        &mut self,
-        range: Range<usize>,
-        adjusted: &mut Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<String> {
-        let text = self.ime_text()?;
-        let r = utf16_range(text, range);
-        *adjusted = Some(byte_to_utf16(text, r.start)..byte_to_utf16(text, r.end));
-        Some(text[r].to_string())
+impl ImeTextField for Panel {
+    fn ime_text(&self) -> Option<&str> {
+        (self.active_field == ActiveField::Editor).then_some(self.state.buffer.as_str())
     }
 
-    fn selected_text_range(
-        &mut self,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        let text = self.ime_text()?;
-        let (anchor, cursor) = self.editor_selection(text);
-        Some(UTF16Selection {
-            range: byte_to_utf16(text, anchor.min(cursor))..byte_to_utf16(text, anchor.max(cursor)),
-            reversed: cursor < anchor,
-        })
+    fn ime_selection(&self, text: &str) -> (usize, usize) {
+        self.editor_selection(text)
     }
 
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        self.ime_marked_utf16()
+    fn ime_marked_range(&self) -> Option<Range<usize>> {
+        if self.ime_field != self.active_field {
+            return None;
+        }
+        self.ime_marked.clone()
     }
 
-    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn ime_unmark(&mut self) {
         self.ime_marked = None;
+    }
+
+    fn ime_replace(
+        &mut self,
+        range: Option<Range<usize>>,
+        replacement: &str,
+        mark: bool,
+        new_selection: Option<Range<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = self.ime_text() else {
+            return;
+        };
+        let marked = (self.ime_field == self.active_field)
+            .then(|| self.ime_marked.clone())
+            .flatten();
+        let replace =
+            term_ui::ime_replacement_range(current, range, marked, self.editor_selection(current));
+        let clean = normalize_newlines(replacement);
+        let Some(edit) =
+            term_ui::commit_ime_edit(&mut self.state.buffer, replace, &clean, mark, new_selection)
+        else {
+            return;
+        };
+        self.edit_anchor = edit.anchor;
+        self.state.cursor = edit.cursor;
+        self.ime_field = ActiveField::Editor;
+        self.ime_marked = edit.marked;
+        self.caret_on = true;
         cx.notify();
     }
 
-    fn replace_text_in_range(
-        &mut self,
-        range: Option<Range<usize>>,
-        text: &str,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.ime_replace(range, text, false, None, cx);
+    fn ime_caret_bounds(&self, before: &str, element: Bounds<Pixels>) -> Bounds<Pixels> {
+        let line = before.rsplit('\n').next().unwrap_or("");
+        let row = before.bytes().filter(|b| *b == b'\n').count() as f32;
+        let scroll = self.scroll_handle.offset();
+        term_ui::clamped_caret_bounds(
+            element,
+            point(
+                px(44.0 + term_ui::estimated_text_width(line)) + scroll.x,
+                px(4.0 + row * 20.0) + scroll.y,
+            ),
+            px(20.0),
+        )
     }
+}
 
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        range: Option<Range<usize>>,
-        text: &str,
-        selection: Option<Range<usize>>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.ime_replace(range, text, true, selection, cx);
-    }
+term_ui::impl_ime_text_input!(Panel);
 
-    fn bounds_for_range(
-        &mut self,
-        range: Range<usize>,
-        bounds: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        let text = self.ime_text()?;
-        let byte = utf16_to_byte(text, range.start);
-        let prefix = &text[..byte];
-        let line = prefix.rsplit('\n').next().unwrap_or("");
-        let x = line
-            .chars()
-            .map(|c| if c.is_ascii() { 7.0 } else { 12.0 })
-            .sum::<f32>();
-        let row = prefix.bytes().filter(|b| *b == b'\n').count() as f32;
-        let sx = self.scroll_handle.offset().x;
-        let sy = self.scroll_handle.offset().y;
-        let x = (bounds.origin.x + px(44.0 + x) + sx)
-            .min(bounds.right() - px(1.0))
-            .max(bounds.left());
-        let y = (bounds.origin.y + px(4.0 + row * 20.0) + sy)
-            .min(bounds.bottom() - px(1.0))
-            .max(bounds.top());
-        Some(Bounds::new(point(x, y), size(px(1.0), px(20.0))))
-    }
+fn normalize_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
 
-    fn character_index_for_point(
-        &mut self,
-        _: gpui::Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<usize> {
-        None
+/// Caret position one line up at the same character column, or `cursor` on the first line.
+fn line_above(text: &str, cursor: usize) -> usize {
+    let start = term_ui::line_start(text, cursor);
+    if start == 0 {
+        return cursor;
     }
+    let column = text[start..cursor].chars().count();
+    column_offset(
+        text,
+        term_ui::line_start(text, start - 1),
+        start - 1,
+        column,
+    )
+}
 
-    fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
-        Some(self.ime_text()?.encode_utf16().count())
+/// Caret position one line down at the same character column, or `cursor` on the last line.
+fn line_below(text: &str, cursor: usize) -> usize {
+    let end = term_ui::line_end(text, cursor);
+    if end == text.len() {
+        return cursor;
     }
+    let column = text[term_ui::line_start(text, cursor)..cursor]
+        .chars()
+        .count();
+    column_offset(text, end + 1, term_ui::line_end(text, end + 1), column)
+}
+
+/// Byte offset of character `column` within `start..end`, or `end` when the line is shorter.
+fn column_offset(text: &str, start: usize, end: usize, column: usize) -> usize {
+    start
+        + text[start..end]
+            .char_indices()
+            .nth(column)
+            .map_or(end - start, |(i, _)| i)
 }

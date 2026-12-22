@@ -49,7 +49,7 @@ pub use form::{
     number_stepper_arrow_color, number_stepper_colors, render_form_text, render_number_value,
 };
 pub use icons::{IconAssets, IconName, create_icon, icon};
-pub use ime::create_ime_anchor;
+pub use ime::{ImeTextField, clamped_caret_bounds, create_ime_anchor, estimated_text_width};
 pub use menu::{
     METRO_MENU_ICON_SIZE, METRO_MENU_PANEL_BORDER, METRO_MENU_PANEL_PADDING, METRO_MENU_ROW_HEIGHT,
     METRO_MENU_SEPARATOR_HEIGHT, METRO_POPUP_SHADOW_INSET, create_compact_menu_shadow,
@@ -66,7 +66,7 @@ pub use panel::{
     PANEL_FILTER_BAR_PADDING, PANEL_FILTER_ICON_SIZE, PANEL_FILTER_INPUT_HEIGHT,
     create_panel_filter_bar, create_panel_filter_indicator, create_panel_filter_input,
 };
-pub use scrollbar::{ScrollbarGeometry, create_scrollbar_geometry};
+pub use scrollbar::{ScrollbarGeometry, create_panel_scrollbar, create_scrollbar_geometry};
 pub use select_scroll::{SelectScrollState, create_select_scroll_area};
 pub use status::{create_meter, create_status_shortcut_badge, create_status_workspace_width_limit};
 pub use table::{
@@ -75,8 +75,9 @@ pub use table::{
 };
 pub use tabs::{create_tab_bar, create_tab_close_button, create_tab_item, create_tab_title};
 pub use text_edit::{
-    EditableTextColors, next_grapheme, next_word, previous_grapheme, previous_word,
-    render_editable_text,
+    EditableTextColors, ImeEdit, TextEdit, byte_to_utf16, clamp_selection, commit_ime_edit,
+    ime_replacement_range, line_end, line_start, next_grapheme, next_word, previous_grapheme,
+    previous_word, render_editable_text, utf16_range, utf16_to_byte,
 };
 pub use tooltip::{
     METRO_COMPACT_SHADOW_INSET, METRO_TOOLTIP_DELAY, MetroTooltip, create_compact_popup_shadow,

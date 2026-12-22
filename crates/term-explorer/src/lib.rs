@@ -103,10 +103,6 @@ impl State {
         &self.tree
     }
 
-    pub fn tree_mut(&mut self) -> &mut ExplorerTree {
-        &mut self.tree
-    }
-
     /// Non-destructive snapshot: workspace filter plus global tree settings.
     #[must_use]
     pub fn snapshot(&self) -> PanelState {

@@ -3,18 +3,15 @@ use crate::{MonitorProcessAction, Panel};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, canvas, div, point, px, size,
+    StatefulInteractiveElement, Styled, div, px,
 };
-use std::cell::Cell;
-use std::rc::Rc;
 use term_i18n::i18n;
 use term_theme::UiTokens;
 use term_ui::{
     EditableTextColors, IconName, create_form_field, create_icon, create_icon_button,
     create_ime_anchor, create_menu_row, create_positioned_menu_panel,
-    create_positioned_select_menu, create_scrollbar_geometry, create_scrolling_text_hitbox,
-    create_select_option, create_select_scroll_area, create_select_value, render_editable_text,
-    to_hsla, ui_text_size,
+    create_positioned_select_menu, create_scrolling_text_hitbox, create_select_option,
+    create_select_scroll_area, create_select_value, render_editable_text, to_hsla, ui_text_size,
 };
 
 impl Panel {
@@ -181,72 +178,7 @@ impl Panel {
     }
 
     pub(crate) fn render_scrollbar(&self, ui: &UiTokens, cx: &mut Context<Self>) -> AnyElement {
-        let handle_paint = self.scroll_handle.clone();
-        let handle_click = self.scroll_handle.clone();
-        let has_overflow = self.scroll_handle.max_offset().y > px(1.0);
-        let weak_self = cx.entity().downgrade();
-        let track_bounds = Rc::new(Cell::new(None::<gpui::Bounds<gpui::Pixels>>));
-        let track_prepaint = track_bounds.clone();
-        let track_click = track_bounds.clone();
-        let thumb_col = to_hsla(ui.sb_thumb);
-        div()
-            .absolute()
-            .top_0()
-            .right_0()
-            .bottom_0()
-            .w(px(10.0))
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, move |ev, _, _| {
-                if let Some(bounds) = track_click.get() {
-                    let max = handle_click.max_offset().y / px(1.0);
-                    if max > 1.0 {
-                        let rel = ((ev.position.y - bounds.origin.y) / bounds.size.height)
-                            .clamp(0.0, 1.0);
-                        let cur = handle_click.offset();
-                        handle_click.set_offset(point(cur.x, px(-rel * max)));
-                    }
-                }
-            })
-            .child(
-                canvas(
-                    move |bounds, window, _cx| {
-                        track_prepaint.set(Some(bounds));
-                        let now_overflow = handle_paint.max_offset().y > px(1.0);
-                        if now_overflow != has_overflow {
-                            let weak = weak_self.clone();
-                            window.on_next_frame(move |_, app| {
-                                let _ = weak.update(app, |_, cx| cx.notify());
-                            });
-                        }
-                        (
-                            handle_paint.offset().y / px(1.0),
-                            handle_paint.max_offset().y / px(1.0),
-                        )
-                    },
-                    move |bounds: gpui::Bounds<gpui::Pixels>,
-                          (off_y, max_y): (f32, f32),
-                          window: &mut gpui::Window,
-                          _cx| {
-                        if max_y <= 1.0 {
-                            return;
-                        }
-                        let geometry =
-                            create_scrollbar_geometry(bounds.size.height / px(1.0), max_y, off_y);
-                        window.paint_quad(gpui::fill(
-                            gpui::Bounds::new(
-                                point(
-                                    bounds.origin.x + px(2.0),
-                                    bounds.origin.y + px(geometry.thumb_start),
-                                ),
-                                size(px(6.0), px(geometry.thumb_size)),
-                            ),
-                            thumb_col,
-                        ));
-                    },
-                )
-                .size_full(),
-            )
-            .into_any_element()
+        term_ui::create_panel_scrollbar(&self.scroll_handle, to_hsla(ui.sb_thumb), cx)
     }
 
     /// Render the in-window process context menu for the app's popover layer.

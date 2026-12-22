@@ -3,31 +3,48 @@
 use super::*;
 use gpui::{EntityInputHandler, UTF16Selection};
 use std::ops::Range;
+use term_ui::{
+    byte_to_utf16, clamped_caret_bounds, commit_ime_edit, estimated_text_width,
+    ime_replacement_range, utf16_range, utf16_to_byte,
+};
 use zeroize::Zeroize as _;
 
 pub(in crate::shell) use term_ui::create_ime_anchor as anchor;
 
-fn utf16_to_byte(text: &str, offset: usize) -> usize {
-    let mut units = 0;
-    for (byte, ch) in text.char_indices() {
-        if units + ch.len_utf16() > offset {
-            return byte;
+impl ActiveTextInput {
+    /// Session and proxy credentials: held in `Zeroizing` buffers, wiped before
+    /// being overwritten and capped at 4096 bytes.
+    pub(in crate::shell) fn is_credential(self) -> bool {
+        matches!(
+            self,
+            Self::SshPassword
+                | Self::ProxyTestPassword
+                | Self::NewSessionPassword
+                | Self::JumpHostPassword
+        )
+    }
+
+    /// Every password field. Their values are never handed to the platform
+    /// text system or copied to the clipboard.
+    pub(in crate::shell) fn is_password(self) -> bool {
+        self.is_credential()
+            || matches!(
+                self,
+                Self::LockPassword | Self::LockConfirm | Self::LockCurrent
+            )
+    }
+
+    /// Whether replacing `removed` of the `len` bytes in this field with
+    /// `inserted` keeps it within its limits.
+    pub(in crate::shell) fn accepts_edit(self, len: usize, removed: usize, inserted: &str) -> bool {
+        let new_len = || len - removed + inserted.len();
+        match self {
+            Self::TerminalFont | Self::UiFont => {
+                new_len() <= 256 && !inserted.chars().any(char::is_control)
+            }
+            _ => !self.is_credential() || new_len() <= 4096,
         }
-        units += ch.len_utf16();
     }
-    text.len()
-}
-fn byte_to_utf16(text: &str, offset: usize) -> usize {
-    let mut end = offset.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].encode_utf16().count()
-}
-fn utf16_range(text: &str, range: Range<usize>) -> Range<usize> {
-    let start = utf16_to_byte(text, range.start);
-    let end = utf16_to_byte(text, range.end).max(start);
-    start..end
 }
 
 /// Shared field mapping for the immutable and mutable text accessors below.
@@ -154,13 +171,8 @@ impl Workbench {
             }
             _ => {}
         }
-        if matches!(
-            field,
-            ActiveTextInput::SshPassword
-                | ActiveTextInput::ProxyTestPassword
-                | ActiveTextInput::NewSessionPassword
-                | ActiveTextInput::JumpHostPassword
-        ) && let Some(target) = ime_text_match!(self, field, &mut)
+        if field.is_credential()
+            && let Some(target) = ime_text_match!(self, field, &mut)
         {
             target.zeroize();
         }
@@ -187,62 +199,31 @@ impl Workbench {
         let Some(current) = self.ime_text(&*cx) else {
             return;
         };
-        let (anchor, cursor) = self.edit_selection(self.active_input, &current);
-        let replace = range
-            .map(|r| utf16_range(&current, r))
-            .or_else(|| {
-                (self.ime_field == self.active_input)
-                    .then(|| self.ime_marked.clone())
-                    .flatten()
-            })
-            .unwrap_or(anchor.min(cursor)..anchor.max(cursor));
-        let clean = replacement.lines().next().unwrap_or("").to_string();
         let field = self.active_input;
-        if matches!(
-            field,
-            ActiveTextInput::SshPassword
-                | ActiveTextInput::ProxyTestPassword
-                | ActiveTextInput::NewSessionPassword
-                | ActiveTextInput::JumpHostPassword
-        ) && current.len() - (replace.end - replace.start) + clean.len() > 4096
-        {
-            return;
-        }
-        if matches!(
-            field,
-            ActiveTextInput::TerminalFont | ActiveTextInput::UiFont
-        ) && (current.len() - (replace.end - replace.start) + clean.len() > 256
-            || clean.chars().any(char::is_control))
-        {
-            return;
-        }
-        let start = replace.start;
-        if replace.end > current.len()
-            || !current.is_char_boundary(replace.start)
-            || !current.is_char_boundary(replace.end)
-        {
+        let marked_range = (self.ime_field == field)
+            .then(|| self.ime_marked.clone())
+            .flatten();
+        let replace = ime_replacement_range(
+            &current,
+            range,
+            marked_range,
+            self.edit_selection(field, &current),
+        );
+        let clean = replacement.lines().next().unwrap_or("");
+        if !field.accepts_edit(current.len(), replace.end - replace.start, clean) {
             return;
         }
         let mut updated = current;
-        updated.replace_range(replace, &clean);
-        self.ime_set_text(cx, updated);
-        let new_cursor = start
-            + new_selection
-                .as_ref()
-                .map_or(clean.len(), |r| utf16_to_byte(&clean, r.end));
-        let new_anchor = start
-            + new_selection
-                .as_ref()
-                .map_or(clean.len(), |r| utf16_to_byte(&clean, r.start));
-        self.edit_field = field;
-        self.edit_cursor = new_cursor;
-        self.edit_anchor = new_anchor;
-        self.ime_field = field;
-        self.ime_marked = if marked && !clean.is_empty() {
-            Some(start..start + clean.len())
-        } else {
-            None
+        let Some(edit) = commit_ime_edit(&mut updated, replace, clean, marked, new_selection)
+        else {
+            return;
         };
+        self.ime_set_text(cx, updated);
+        self.edit_field = field;
+        self.edit_cursor = edit.cursor;
+        self.edit_anchor = edit.anchor;
+        self.ime_field = field;
+        self.ime_marked = edit.marked;
         self.input_caret_on = true;
         cx.notify();
     }
@@ -256,16 +237,7 @@ impl EntityInputHandler for Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<String> {
-        if matches!(
-            self.active_input,
-            ActiveTextInput::SshPassword
-                | ActiveTextInput::ProxyTestPassword
-                | ActiveTextInput::NewSessionPassword
-                | ActiveTextInput::JumpHostPassword
-                | ActiveTextInput::LockPassword
-                | ActiveTextInput::LockConfirm
-                | ActiveTextInput::LockCurrent
-        ) {
+        if self.active_input.is_password() {
             return None;
         }
         let text = self.ime_text(&*cx)?;
@@ -322,21 +294,15 @@ impl EntityInputHandler for Workbench {
     ) -> Option<Bounds<Pixels>> {
         let text = self.ime_text(&*cx)?;
         let byte = utf16_to_byte(&text, range.start);
-        let is_masked = matches!(
-            self.active_input,
-            ActiveTextInput::LockPassword
-                | ActiveTextInput::LockConfirm
-                | ActiveTextInput::LockCurrent
-                | ActiveTextInput::ProxyTestPassword
-                | ActiveTextInput::NewSessionPassword
-                | ActiveTextInput::JumpHostPassword
-        ) || (self.active_input == ActiveTextInput::SshPassword
-            && !self
-                .ssh_password_prompt
-                .as_ref()
-                .is_some_and(|(_, _, prompt)| {
-                    matches!(prompt.kind, SessionAuthPromptKind::PrivateKeyPath)
-                }));
+        // A private key path is shown in clear text in the password prompt.
+        let is_masked = self.active_input.is_password()
+            && !(self.active_input == ActiveTextInput::SshPassword
+                && self
+                    .ssh_password_prompt
+                    .as_ref()
+                    .is_some_and(|(_, _, prompt)| {
+                        matches!(prompt.kind, SessionAuthPromptKind::PrivateKeyPath)
+                    }));
         let visible_index = if is_masked {
             masked_offset(&text, byte)
         } else {
@@ -350,29 +316,18 @@ impl EntityInputHandler for Workbench {
         {
             return Some(geometry);
         }
-        let prefix = &text[..byte];
-        let line = prefix.rsplit('\n').next().unwrap_or("");
-        let x = line
-            .chars()
-            .map(|c| if c.is_ascii() { 7.0 } else { 12.0 })
-            .sum::<f32>();
+        let line = text[..byte].rsplit('\n').next().unwrap_or("");
         let label = match self.active_input {
             ActiveTextInput::NewSessionName => 36.0,
             ActiveTextInput::NewSessionHost => 76.0,
             ActiveTextInput::NewSessionUser => 48.0,
-            ActiveTextInput::PaletteSearch => 8.0,
             _ => 8.0,
         };
-        let (pad, row, line_h) = (label, 0.0, 18.0);
-        let sx = px(0.0);
-        let sy = px(0.0);
-        let x = (bounds.origin.x + px(pad + x) + sx)
-            .min(bounds.right() - px(1.0))
-            .max(bounds.left());
-        let y = (bounds.origin.y + px(4.0 + row * line_h) + sy)
-            .min(bounds.bottom() - px(1.0))
-            .max(bounds.top());
-        Some(Bounds::new(point(x, y), size(px(1.0), px(line_h))))
+        Some(clamped_caret_bounds(
+            bounds,
+            point(px(label + estimated_text_width(line)), px(4.0)),
+            px(18.0),
+        ))
     }
     fn character_index_for_point(
         &mut self,
@@ -456,19 +411,5 @@ impl EntityInputHandler for MetroDialogWindow {
     }
     fn text_length_utf16(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<usize> {
         self.workbench.update(cx, |v, c| v.text_length_utf16(w, c))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn utf16_offsets_do_not_split_multibyte_characters() {
-        let s = "a中😀b";
-        assert_eq!(utf16_to_byte(s, 1), 1);
-        assert_eq!(utf16_to_byte(s, 2), 4);
-        assert_eq!(utf16_to_byte(s, 3), 4);
-        assert_eq!(utf16_to_byte(s, 4), 8);
-        assert_eq!(&s[utf16_range(s, 1..4)], "中😀");
     }
 }

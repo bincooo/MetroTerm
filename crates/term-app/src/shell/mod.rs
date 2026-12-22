@@ -24,6 +24,7 @@ mod lock_state;
 mod mcp;
 mod menu_state;
 mod monitor;
+mod panel_host;
 mod panel_plugins;
 mod preferences;
 mod proxy_state;
@@ -33,17 +34,18 @@ mod sender;
 mod tests;
 mod tunnels;
 use chrome::menus::{
-    clear_shortcut_status, filer_context_row, pane_switch_row, popup_menu_height_at_scale,
-    tab_menu_row, terminal_tab_context_rows, terminal_text_context_height,
-    terminal_text_context_rows, terminal_text_context_width, top_menu_left,
+    clear_shortcut_status, menu_entry, pane_switch_row, popup_menu_height_at_scale, tab_menu_row,
+    terminal_tab_menu_entries, terminal_text_context_height, terminal_text_context_rows,
+    terminal_text_context_width, terminal_text_menu_entries, top_menu_left,
 };
 #[cfg(test)]
 use chrome::menus::{popup_menu_height, top_menu_height};
 #[cfg(test)]
 use chrome::popovers::{compact_shadow_hit, shadowed_popup_bounds, submenu_shadowed_popup_bounds};
 use chrome::popovers::{
-    dismiss_compact_shadow_click, is_context_popup, native_popup_origin,
-    shadowed_popup_bounds_scaled, submenu_shadowed_popup_bounds_scaled, workbench_popup_options,
+    dismiss_compact_shadow_click, is_context_popup, native_popup_origin, pane_split_row,
+    shadowed_popup_bounds_scaled, submenu_shadowed_popup_bounds_scaled, window_menu_row,
+    workbench_popup_options,
 };
 use chrome::status::session_status_label;
 #[cfg(test)]
@@ -57,7 +59,7 @@ use layout::panels;
 use layout::{focus, split as split_navigation};
 use lifecycle::available_local_shells;
 use mcp::{control as mcp_control, write as mcp_write};
-pub(in crate::shell) use panel_plugins::{PanelPlugin, PanelRegistry};
+pub(in crate::shell) use panel_plugins::PanelRegistry;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sessions::{is_tmux_command, workspace_tooltip};
@@ -92,6 +94,7 @@ use term_core::{
 pub(in crate::shell) use term_explorer::ExplorerTarget;
 use term_explorer::{ExplorerTree, FolderPickerRow};
 pub(in crate::shell) use term_files::{FILER_MENU_WIDTH, FilerMenuRow};
+use term_files::{filer_context_row, filer_menu_row};
 use term_i18n::{Language, i18n, i18n_args, set_language};
 use term_logging::{AppLogger, LogFormat, LogLevel, LogSettings};
 #[cfg(test)]

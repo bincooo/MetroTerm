@@ -20,7 +20,7 @@ GPUI 通用视觉组件与设计原语；只依赖 `gpui` 和 `term-theme`，不
 
 弹窗按钮与表单文字由原生 GPUI 实现；按钮提供焦点、键盘激活与无障碍角色，具体动作由调用方负责。Linux 下可运行 `bash scripts/tests/test-native-controls-gui.sh` 验证键盘及首选项鼠标操作（需 Xvfb、openbox、xdotool）。
 
-根模块重新导出组件以便调用；接口文档见各组件的 Rust 注释。分段控件支持两个及以上等宽选项，28px 高，黑白主题采用中性灰，金色主题保留强调色；菜单行 26px。输入框和弹窗按钮保持紧凑规格。可复用的 `TextViewport` 在输入内容超宽时跟随光标横向滚动，并在裁剪区域内提供 UTF-8 字形命中；工作台拥有编辑状态，密码视图只传入掩码。`text_edit.rs` 提供 Unicode 字素及词边界导航。下拉触发器和选项不附加 tooltip。触发器、只读选择框和普通选项使用 8px 的文字与尾部图标间距；文字过长时裁剪，`create_select_indicator` 防止图标被挤缩。下拉选项使用 `create_select_option` 行，并用 `create_select_value` 包裹文字，使长标签在水平内边距和尾部标记之前裁剪；目录树等复合选项须自行对可缩小文字区裁剪。`create_select_scroll_area` 提供共享纵向视窗：内容溢出时预留 10px 轨道，显示主题滑块并支持滚轮、点击轨道和拖动；不溢出时不显示轨道。调用者根据实际可用高度判定溢出，并保持 `SelectScrollState` 跨帧复用。
+根模块重新导出组件以便调用；接口文档见各组件的 Rust 注释。分段控件支持两个及以上等宽选项，28px 高，黑白主题采用中性灰，金色主题保留强调色；菜单行 26px。输入框和弹窗按钮保持紧凑规格。可复用的 `TextViewport` 在输入内容超宽时跟随光标横向滚动，并在裁剪区域内提供 UTF-8 字形命中；工作台拥有编辑状态，密码视图只传入掩码。`text_edit.rs` 提供 Unicode 字素及词边界导航，以及各输入框共用的键盘编辑（`TextEdit`）和输入法编辑逻辑（UTF-16 换算、`commit_ime_edit`）；面板视图实现 `ImeTextField` 后用 `impl_ime_text_input!` 接入平台输入法。`create_panel_scrollbar` 是面板列表共用的点击跳转滚动条。下拉触发器和选项不附加 tooltip。触发器、只读选择框和普通选项使用 8px 的文字与尾部图标间距；文字过长时裁剪，`create_select_indicator` 防止图标被挤缩。下拉选项使用 `create_select_option` 行，并用 `create_select_value` 包裹文字，使长标签在水平内边距和尾部标记之前裁剪；目录树等复合选项须自行对可缩小文字区裁剪。`create_select_scroll_area` 提供共享纵向视窗：内容溢出时预留 10px 轨道，显示主题滑块并支持滚轮、点击轨道和拖动；不溢出时不显示轨道。调用者根据实际可用高度判定溢出，并保持 `SelectScrollState` 跨帧复用。
 
 ## 图标资源
 

@@ -497,6 +497,81 @@ pub fn localized_filer_type(key: &str) -> String {
     translated.to_string()
 }
 
+/// Row of the Files "more" and blank-area menus, shared with the app's native popups.
+/// Callers attach the click handler.
+pub fn filer_menu_row(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    shortcut: &'static str,
+    enabled: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row(id, gpui::transparent_black())
+        .pr(px(10.0))
+        .gap(px(8.0))
+        .when(enabled, |el| {
+            el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
+        })
+        .when(!enabled, |el| el.opacity(0.45))
+        .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_size(term_ui::ui_text_size(11.5))
+                .text_color(to_hsla(ui.ink))
+                .child(i18n(label)),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(term_ui::ui_text_size(11.0))
+                .text_color(to_hsla(ui.muted))
+                .child(shortcut),
+        )
+}
+
+/// Row of the Files row context menu, shared with the app's native popups.
+/// Callers attach the click handler.
+pub fn filer_context_row(
+    id: (&'static str, usize),
+    icon: IconName,
+    label: &'static str,
+    hint: &'static str,
+    enabled: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row(id, gpui::transparent_black())
+        .gap(px(8.0))
+        .when(enabled, |el| {
+            el.cursor_pointer()
+                .hover(|style| style.bg(to_hsla(ui.menu_hover)))
+        })
+        .when(!enabled, |el| el.opacity(0.45))
+        .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(term_ui::ui_text_size(11.5))
+                .text_color(to_hsla(ui.ink))
+                .child(i18n(label)),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(term_ui::ui_text_size(11.0))
+                .text_color(to_hsla(ui.muted))
+                .child(hint),
+        )
+}
+
 impl Panel {
     fn apply_vertical_wheel(handle: &gpui::ScrollHandle, ev: &ScrollEvent) {
         let dy = match ev.delta {
@@ -1799,77 +1874,6 @@ impl Panel {
         .into_any_element()
     }
 
-    fn filer_menu_row(
-        id: &'static str,
-        icon: IconName,
-        label: &'static str,
-        shortcut: &'static str,
-        enabled: bool,
-        ui: &UiTokens,
-    ) -> gpui::Stateful<gpui::Div> {
-        create_menu_row(id, gpui::transparent_black())
-            .pr(px(10.0))
-            .gap(px(8.0))
-            .when(enabled, |el| {
-                el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
-            })
-            .when(!enabled, |el| el.opacity(0.45))
-            .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(term_ui::ui_text_size(11.5))
-                    .text_color(to_hsla(ui.ink))
-                    .child(i18n(label)),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(term_ui::ui_text_size(11.0))
-                    .text_color(to_hsla(ui.muted))
-                    .child(shortcut),
-            )
-    }
-
-    fn filer_context_row(
-        id: (&'static str, usize),
-        icon: IconName,
-        label: &'static str,
-        hint: &'static str,
-        enabled: bool,
-        ui: &UiTokens,
-    ) -> gpui::Stateful<gpui::Div> {
-        create_menu_row(id, gpui::transparent_black())
-            .gap(px(8.0))
-            .when(enabled, |el| {
-                el.cursor_pointer()
-                    .hover(|style| style.bg(to_hsla(ui.menu_hover)))
-            })
-            .when(!enabled, |el| el.opacity(0.45))
-            .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_size(term_ui::ui_text_size(11.5))
-                    .text_color(to_hsla(ui.ink))
-                    .child(i18n(label)),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(term_ui::ui_text_size(11.0))
-                    .text_color(to_hsla(ui.muted))
-                    .child(hint),
-            )
-    }
-
     /// Render the in-window "More file options" / blank context popover.
     #[allow(clippy::too_many_arguments)]
     pub fn render_more_popover_menu(
@@ -1912,16 +1916,14 @@ impl Panel {
                                 .flex()
                                 .flex_col()
                                 .when(separator_before, |el| el.child(create_menu_separator(ui)))
-                                .child(
-                                    Self::filer_menu_row(id, icon, label, hint, enabled, ui).when(
-                                        enabled,
-                                        |el| {
-                                            el.on_click(cx.listener(move |panel, _, window, cx| {
-                                                panel.handle_filer_more_action(action, window, cx);
-                                            }))
-                                        },
-                                    ),
-                                )
+                                .child(filer_menu_row(id, icon, label, hint, enabled, ui).when(
+                                    enabled,
+                                    |el| {
+                                        el.on_click(cx.listener(move |panel, _, window, cx| {
+                                            panel.handle_filer_more_action(action, window, cx);
+                                        }))
+                                    },
+                                ))
                         },
                     ),
                 ),
@@ -1936,17 +1938,6 @@ impl Panel {
                 },
             )
             .into_any_element()
-    }
-
-    /// Whether the row context menu still refers to a valid selection.
-    #[must_use]
-    pub fn row_context_menu_visible(&self, cx: &gpui::App) -> bool {
-        self.state
-            .row_context
-            .as_ref()
-            .is_some_and(|(target, directory, lease)| {
-                self.filer_row_context_is_valid(target, directory, lease.as_ref(), cx)
-            })
     }
 
     /// Render the in-window row context menu at window-relative coordinates.
@@ -1974,7 +1965,7 @@ impl Panel {
                      separator_before,
                      ..
                  }| {
-                    let row = Self::filer_context_row(
+                    let row = filer_context_row(
                         ("popover-filer-context-item", action),
                         icon,
                         label,

@@ -46,11 +46,10 @@ use term_vt::{
 
 pub use metrics::{
     BUNDLED_NERD_FONT_FAMILY, BUNDLED_TERMINAL_FONT_FAMILY, CellMetrics,
-    DEFAULT_TERMINAL_FONT_LIGATURES, StrideSegment, aligned_run_position_y,
-    build_terminal_fallback_list, enumerate_terminal_fonts, measure_terminal_cell_metrics,
-    pixel_snap_bounds, register_bundled_terminal_fonts, resolve_monospace_font,
-    resolve_terminal_font_stack, segment_run_by_stride, snap_line_height_to_device_pixel,
-    terminal_font_features,
+    DEFAULT_TERMINAL_FONT_LIGATURES, aligned_run_position_y, build_terminal_fallback_list,
+    enumerate_terminal_fonts, measure_terminal_cell_metrics, pixel_snap_bounds,
+    register_bundled_terminal_fonts, resolve_monospace_font, resolve_terminal_font_stack,
+    snap_line_height_to_device_pixel, terminal_font_features,
 };
 use term_ui::{
     FORM_CARET_HEIGHT, FORM_CARET_WIDTH, IconName, create_icon, render_form_text, to_hsla,

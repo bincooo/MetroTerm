@@ -1,10 +1,8 @@
-//! Application adapter for the Tunnels panel crate: host services, panel
-//! plugin adapter and dialog content host.
+//! Application adapter for the Tunnels panel crate: host services and dialog
+//! content host.
 use super::*;
 use term_core::{ConnectionProfile, SharedSshLease};
-use term_tunnels::{
-    Config, DialogHost, Draft, Host as TunnelsHost, Kind, Panel as TunnelsPanel, TunnelField,
-};
+use term_tunnels::{Config, DialogHost, Draft, Host as TunnelsHost, Kind, TunnelField};
 
 pub(in crate::shell) struct TunnelsHostAdapter {
     workbench: WeakEntity<Workbench>,
@@ -18,16 +16,11 @@ impl TunnelsHostAdapter {
 
 impl TunnelsHost for TunnelsHostAdapter {
     fn theme(&self, cx: &App) -> MetroTheme {
-        self.workbench
-            .upgrade()
-            .map(|wb| wb.read(cx).theme.clone())
-            .unwrap_or_else(|| MetroTheme::for_mode(MetroThemeMode::Dark))
+        panel_host::theme(&self.workbench, cx)
     }
 
     fn is_locked(&self, cx: &App) -> bool {
-        self.workbench
-            .upgrade()
-            .is_some_and(|wb| wb.read(cx).lock_state.lock_view.is_some())
+        panel_host::is_locked(&self.workbench, cx)
     }
 
     fn ssh_leases(&self, cx: &App) -> Vec<(ConnectionProfile, SharedSshLease)> {
@@ -123,42 +116,6 @@ impl TunnelsHost for TunnelsHostAdapter {
         cx.defer(move |cx| {
             wb.update(cx, |wb, cx| wb.open_modal_window(ActiveModal::Tunnels, cx));
         });
-    }
-}
-
-pub(in crate::shell) struct TunnelsPanelAdapter {
-    entity: Entity<TunnelsPanel>,
-}
-
-impl TunnelsPanelAdapter {
-    pub(in crate::shell) fn new(entity: Entity<TunnelsPanel>) -> Self {
-        Self { entity }
-    }
-}
-
-impl PanelPlugin for TunnelsPanelAdapter {
-    fn view(&self) -> DockPanelView {
-        DockPanelView::Tunnels
-    }
-
-    fn label_key(&self) -> &'static str {
-        "Tunnels"
-    }
-
-    fn swatch(&self) -> ColorRgba {
-        DockPanelView::Tunnels.swatch_color()
-    }
-
-    fn show_in_switcher(&self) -> bool {
-        false
-    }
-
-    fn focus_handle(&self, _wb: &Workbench, cx: &App) -> FocusHandle {
-        self.entity.read(cx).focus_handle()
-    }
-
-    fn render_body(&self, _wb: &Workbench, _cx: &mut Context<Workbench>) -> gpui::AnyElement {
-        self.entity.clone().into_any_element()
     }
 }
 

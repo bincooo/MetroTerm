@@ -1,10 +1,10 @@
-//! Application adapter for the Explorer panel crate: host services, panel
-//! plugin adapter and shared session-dialog helpers.
+//! Application adapter for the Explorer panel crate: host services and shared
+//! session-dialog helpers.
 use super::*;
 use term_core::ProxySpec;
 #[cfg(test)]
 use term_explorer::SessionFolder;
-use term_explorer::{ExplorerTree, Host as ExplorerHost, Panel as ExplorerPanel};
+use term_explorer::{ExplorerTree, Host as ExplorerHost};
 
 pub(in crate::shell) struct ExplorerHostAdapter {
     workbench: WeakEntity<Workbench>,
@@ -18,16 +18,11 @@ impl ExplorerHostAdapter {
 
 impl ExplorerHost for ExplorerHostAdapter {
     fn theme(&self, cx: &App) -> MetroTheme {
-        self.workbench
-            .upgrade()
-            .map(|wb| wb.read(cx).theme.clone())
-            .unwrap_or_else(|| MetroTheme::for_mode(MetroThemeMode::Dark))
+        panel_host::theme(&self.workbench, cx)
     }
 
     fn is_locked(&self, cx: &App) -> bool {
-        self.workbench
-            .upgrade()
-            .is_some_and(|wb| wb.read(cx).lock_state.lock_view.is_some())
+        panel_host::is_locked(&self.workbench, cx)
     }
 
     fn active_profile_ids(&self, cx: &App) -> Vec<String> {
@@ -113,12 +108,7 @@ impl ExplorerHost for ExplorerHostAdapter {
     }
 
     fn set_status(&self, cx: &mut App, message: String) {
-        if let Some(wb) = self.workbench.upgrade() {
-            wb.update(cx, |wb, cx| {
-                wb.status_message = message;
-                cx.notify();
-            });
-        }
+        panel_host::set_status(&self.workbench, cx, message);
     }
 
     fn persist(&self, cx: &mut App) {
@@ -150,12 +140,7 @@ impl ExplorerHost for ExplorerHostAdapter {
     }
 
     fn close_popovers(&self, cx: &mut App) {
-        if let Some(wb) = self.workbench.upgrade() {
-            wb.update(cx, |wb, cx| {
-                wb.close_popovers();
-                cx.notify();
-            });
-        }
+        panel_host::close_popovers(&self.workbench, cx);
     }
 
     fn focus_terminal(&self, window: &mut Window, cx: &mut App) {
@@ -169,42 +154,6 @@ impl ExplorerHost for ExplorerHostAdapter {
                 }
             });
         }
-    }
-}
-
-pub(in crate::shell) struct ExplorerPanelAdapter {
-    entity: Entity<ExplorerPanel>,
-}
-
-impl ExplorerPanelAdapter {
-    pub(in crate::shell) fn new(entity: Entity<ExplorerPanel>) -> Self {
-        Self { entity }
-    }
-}
-
-impl PanelPlugin for ExplorerPanelAdapter {
-    fn view(&self) -> DockPanelView {
-        DockPanelView::Explorer
-    }
-
-    fn label_key(&self) -> &'static str {
-        "Explorer"
-    }
-
-    fn swatch(&self) -> ColorRgba {
-        DockPanelView::Explorer.swatch_color()
-    }
-
-    fn show_in_switcher(&self) -> bool {
-        true
-    }
-
-    fn focus_handle(&self, _wb: &Workbench, cx: &App) -> FocusHandle {
-        self.entity.read(cx).focus_handle()
-    }
-
-    fn render_body(&self, _wb: &Workbench, _cx: &mut Context<Workbench>) -> gpui::AnyElement {
-        self.entity.clone().into_any_element()
     }
 }
 

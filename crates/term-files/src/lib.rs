@@ -38,7 +38,8 @@ pub use state::{
 pub use transfer::{RemoteTransferState, TransferItem};
 pub use view::{
     FILER_MENU_WIDTH, FilerAction, FilerMenuRow, FilerRow, FilerRowMenuCaps, filer_column_label,
-    filer_more_menu_base, filer_row_menu, localized_filer_type, quote_filer_paths,
+    filer_context_row, filer_menu_row, filer_more_menu_base, filer_row_menu, localized_filer_type,
+    quote_filer_paths,
 };
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
@@ -145,11 +146,6 @@ impl Panel {
     }
 
     #[must_use]
-    pub fn scroll_h_handle(&self) -> ScrollHandle {
-        self.scroll_h.clone()
-    }
-
-    #[must_use]
     pub fn snapshot(&self) -> PanelState {
         self.state.snapshot()
     }
@@ -242,14 +238,6 @@ impl Panel {
     #[must_use]
     pub fn remote_batch_pending(&self) -> bool {
         self.state.remote.pending.is_some()
-    }
-
-    /// The operation dialog should be shown for a permitted local tab or a
-    /// pending remote batch.
-    #[must_use]
-    pub fn should_render_operation_overlay(&self, cx: &App) -> bool {
-        self.state.operation.is_some()
-            && (self.local_filer_allowed(cx) || self.remote_batch_pending())
     }
 }
 

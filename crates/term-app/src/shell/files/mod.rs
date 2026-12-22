@@ -1,9 +1,8 @@
-//! Application adapter for the Files panel crate: host services and panel
-//! plugin adapter. Host callbacks defer layout-mutating work to avoid nested
-//! entity leases.
+//! Application adapter for the Files panel crate: host services. Host
+//! callbacks defer layout-mutating work to avoid nested entity leases.
 use super::*;
 use term_core::SharedSshLease;
-use term_files::{FilerMenuRow, FilesPopup, FilesSource, Host as FilesHost, Panel as FilesPanel};
+use term_files::{FilerMenuRow, FilesPopup, FilesSource, Host as FilesHost};
 
 pub(in crate::shell) struct FilesHostAdapter {
     workbench: WeakEntity<Workbench>,
@@ -25,16 +24,11 @@ fn popup_kind(popup: FilesPopup) -> FloatingPopover {
 
 impl FilesHost for FilesHostAdapter {
     fn theme(&self, cx: &App) -> MetroTheme {
-        self.workbench
-            .upgrade()
-            .map(|wb| wb.read(cx).theme.clone())
-            .unwrap_or_else(|| MetroTheme::for_mode(MetroThemeMode::Dark))
+        panel_host::theme(&self.workbench, cx)
     }
 
     fn is_locked(&self, cx: &App) -> bool {
-        self.workbench
-            .upgrade()
-            .is_some_and(|wb| wb.read(cx).lock_state.lock_view.is_some())
+        panel_host::is_locked(&self.workbench, cx)
     }
 
     fn source(&self, cx: &App) -> FilesSource {
@@ -119,12 +113,7 @@ impl FilesHost for FilesHostAdapter {
     }
 
     fn set_status(&self, cx: &mut App, message: String) {
-        if let Some(wb) = self.workbench.upgrade() {
-            wb.update(cx, |wb, cx| {
-                wb.status_message = message;
-                cx.notify();
-            });
-        }
+        panel_host::set_status(&self.workbench, cx, message);
     }
 
     fn status_message(&self, cx: &App) -> String {
@@ -187,12 +176,7 @@ impl FilesHost for FilesHostAdapter {
     }
 
     fn close_popovers(&self, cx: &mut App) {
-        if let Some(wb) = self.workbench.upgrade() {
-            wb.update(cx, |wb, cx| {
-                wb.close_popovers();
-                cx.notify();
-            });
-        }
+        panel_host::close_popovers(&self.workbench, cx);
     }
 
     fn close_filer_popovers(&self, cx: &mut App) {
@@ -221,42 +205,6 @@ impl FilesHost for FilesHostAdapter {
 
     fn dismiss_tooltips(&self, cx: &mut App) {
         term_ui::dismiss_metro_tooltips(cx);
-    }
-}
-
-pub(in crate::shell) struct FilesPanelAdapter {
-    entity: Entity<FilesPanel>,
-}
-
-impl FilesPanelAdapter {
-    pub(in crate::shell) fn new(entity: Entity<FilesPanel>) -> Self {
-        Self { entity }
-    }
-}
-
-impl PanelPlugin for FilesPanelAdapter {
-    fn view(&self) -> DockPanelView {
-        DockPanelView::Filer
-    }
-
-    fn label_key(&self) -> &'static str {
-        "Files"
-    }
-
-    fn swatch(&self) -> ColorRgba {
-        DockPanelView::Filer.swatch_color()
-    }
-
-    fn show_in_switcher(&self) -> bool {
-        true
-    }
-
-    fn focus_handle(&self, _wb: &Workbench, cx: &App) -> FocusHandle {
-        self.entity.read(cx).focus_handle()
-    }
-
-    fn render_body(&self, _wb: &Workbench, _cx: &mut Context<Workbench>) -> gpui::AnyElement {
-        self.entity.clone().into_any_element()
     }
 }
 
@@ -390,41 +338,6 @@ impl Workbench {
                 &ui, rows, left_x, top_y, menu_w, menu_h, win_h, opens_down, anim_seq, pcx,
             )
         })
-    }
-
-    pub(in crate::shell) fn filer_menu_item(
-        id: &'static str,
-        icon: IconName,
-        label: &'static str,
-        shortcut: &'static str,
-        enabled: bool,
-        ui: &UiTokens,
-    ) -> gpui::Stateful<gpui::Div> {
-        create_menu_row(id, gpui::transparent_black())
-            .pr(px(10.0))
-            .gap(px(8.0))
-            .when(enabled, |el| {
-                el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
-            })
-            .when(!enabled, |el| el.opacity(0.45))
-            .child(create_icon(icon, 14.0, to_hsla(ui.muted)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(term_ui::ui_text_size(11.5))
-                    .text_color(to_hsla(ui.ink))
-                    .child(i18n(label)),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(term_ui::ui_text_size(11.0))
-                    .text_color(to_hsla(ui.muted))
-                    .child(shortcut),
-            )
     }
 
     pub(in crate::shell) fn files_panel_focused(&self, window: &Window, cx: &App) -> bool {

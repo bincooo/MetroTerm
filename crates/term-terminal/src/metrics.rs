@@ -3,9 +3,9 @@
 //! Implements the 4 core monospace invariants shared with `OxideTerm`:
 //! 1. **Exact `'m'` glyph advance & stride-locked shaping (`1 * cell_w` / `2 * cell_w`)**:
 //!    Measures `cell_w` directly via `TextSystem::advance(font_id, font_size, 'm')` so primary
-//!    runs match `apply_force_width_to_layout` without hitting GPUI's `1px` snap threshold, and
-//!    segments mixed runs by cell stride (`1` vs `2` columns) so every `shape_line` call receives
-//!    an exact `Some(stride * cell_w)`.
+//!    runs match `apply_force_width_to_layout` without hitting GPUI's `1px` snap threshold.
+//!    `render::glyph::segment_row` splits rows by cell stride (`1` vs `2` columns) so every
+//!    `shape_line` call receives an exact `Some(stride * cell_w)`.
 //! 2. **Bundled true-monospace font family + strict non-proportional fallback stack**:
 //!    Embeds 4 styles (`Regular`, `Bold`, `Oblique`, `BoldOblique`) of `DejaVu Sans Mono` and
 //!    `RobotoMono Nerd Font Mono` via `TextSystem::add_fonts`, places bundled Latin monospace
@@ -22,16 +22,12 @@
 //!    so multi-character operators (`->`, `!=`, `--`) never collapse across cell boundaries.
 
 use std::borrow::Cow;
-use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use gpui::{
     App, Bounds, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, Pixels,
     SharedString, TextRun, TextSystem, Window, point, px,
 };
-use term_vt::VtCellMetric;
-
-use crate::box_drawing;
 
 /// Embedded 4-style true monospace font family guaranteed to be present on every host.
 pub const BUNDLED_TERMINAL_FONT_FAMILY: &str = "DejaVu Sans Mono";
@@ -561,136 +557,9 @@ pub fn measure_terminal_cell_metrics(
     }
 }
 
-/// Segment produced by splitting a terminal style run into procedural cell drawings and
-/// uniform-stride (`1 * cell_w` or `2 * cell_w`) text batches.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StrideSegment {
-    /// Procedural box-drawing / block / braille character(s) occupying `[col, col + span_cols)`.
-    Procedural { col: u16, span_cols: u16, ch: char },
-    /// Contiguous text cells sharing identical `cell_stride` (`1` or `2` columns per character),
-    /// shaped in one `shape_line` call with `force_width = Some(cell_w * f32::from(cell_stride))`.
-    Text {
-        col: u16,
-        byte_range: Range<usize>,
-        cell_stride: u8,
-        is_ascii: bool,
-    },
-}
-
-/// `true` when `prev` is a lone regional indicator and `next` starts with one,
-/// so the two one-column cells form a single flag grapheme (`🇺🇸`) that must
-/// not be split across shaping runs.
-fn completes_regional_indicator_pair(prev: &str, next: &str) -> bool {
-    fn is_regional_indicator(c: char) -> bool {
-        ('\u{1F1E6}'..='\u{1F1FF}').contains(&c)
-    }
-    let mut prev_chars = prev.chars();
-    matches!(
-        (prev_chars.next(), prev_chars.next(), next.chars().next()),
-        (Some(a), None, Some(b)) if is_regional_indicator(a) && is_regional_indicator(b)
-    )
-}
-
-/// Mechanism 1: Splits cells within `col_range` into coalesced procedural cell-drawing runs and
-/// stride-homogeneous (`1-col` ASCII, `1-col` Unicode, `2-col` wide CJK) text batches.
-#[must_use]
-pub fn segment_run_by_stride(
-    row_text: &str,
-    cells: &[VtCellMetric],
-    col_range: Range<u16>,
-) -> Vec<StrideSegment> {
-    let mut out: Vec<StrideSegment> = Vec::new();
-    // Column just past the last text cell emitted into `out`, or `None` after a
-    // gap or a procedural segment. Text runs only merge when the next cell starts
-    // exactly here. Counting characters instead would overcount zero-width
-    // characters (ZWJ, combining marks), which share the preceding cell.
-    let mut text_end_col: Option<u16> = None;
-
-    for cell in cells {
-        if cell.col < col_range.start {
-            continue;
-        }
-        if cell.col >= col_range.end {
-            break;
-        }
-        if cell.is_wide_spacer || cell.width == 0 {
-            continue;
-        }
-        let Some(cell_str) = row_text.get(cell.byte_range.clone()) else {
-            continue;
-        };
-        let stride = cell.width.max(1);
-
-        if let Some(proc_ch) = box_drawing::is_procedural_cell_glyph(cell_str) {
-            text_end_col = None;
-            // Coalesce horizontally adjacent identical box/block characters (`───`, `███`, `═══`)
-            if box_drawing::is_horizontally_coalesceable(proc_ch)
-                && let Some(StrideSegment::Procedural {
-                    col: prev_col,
-                    span_cols,
-                    ch: prev_ch,
-                }) = out.last_mut()
-                && *prev_ch == proc_ch
-                && *prev_col + *span_cols == cell.col
-            {
-                *span_cols += u16::from(stride);
-                continue;
-            }
-            out.push(StrideSegment::Procedural {
-                col: cell.col,
-                span_cols: u16::from(stride),
-                ch: proc_ch,
-            });
-            continue;
-        }
-
-        let is_ascii = cell_str.is_ascii() && stride == 1;
-        // Merge contiguous cells with identical `(cell_stride, is_ascii)` and contiguous byte range
-        // so ASCII batches (`stride = 1`), 2-col CJK batches (`stride = 2`), and 1-col symbol runs
-        // each receive an exact `Some(cell_w * stride)` in `shape_line`.
-        if let Some(StrideSegment::Text {
-            byte_range: prev_bytes,
-            cell_stride: prev_stride,
-            is_ascii: prev_ascii,
-            ..
-        }) = out.last_mut()
-            && *prev_stride == stride
-            && *prev_ascii == is_ascii
-            && prev_bytes.end == cell.byte_range.start
-            && text_end_col == Some(cell.col)
-            && (is_ascii
-                || stride == 2
-                || completes_regional_indicator_pair(
-                    row_text.get(prev_bytes.clone()).unwrap_or_default(),
-                    cell_str,
-                ))
-        {
-            prev_bytes.end = cell.byte_range.end;
-            text_end_col = Some(cell.col + u16::from(stride));
-            continue;
-        }
-
-        if cell_str.trim().is_empty() {
-            text_end_col = None;
-        } else {
-            out.push(StrideSegment::Text {
-                col: cell.col,
-                byte_range: cell.byte_range.clone(),
-                cell_stride: stride,
-                is_ascii,
-            });
-            text_end_col = Some(cell.col + u16::from(stride));
-        }
-    }
-
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use term_theme::TerminalScheme;
-    use term_vt::{TerminalEmulator, TerminalGridSize};
 
     #[test]
     fn disabling_terminal_ligatures_disables_liga_clig_and_calt() {
@@ -916,128 +785,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn emoji_and_combining_sequences_remain_whole_during_stride_segmentation() {
-        let mut emu = TerminalEmulator::new(
-            TerminalGridSize {
-                cols: 50,
-                rows: 2,
-                cell_width_px: 8,
-                cell_height_px: 18,
-            },
-            TerminalScheme::dark(),
-            64,
-        )
-        .unwrap();
-        emu.feed_bytes("e\u{301} 👩\u{200d}💻 🇺🇸 🚀".as_bytes());
-        let snap = emu.snapshot(true).unwrap();
-        let row = &snap.rows[0];
-        let segments = segment_run_by_stride(&row.text, &row.cells, 0..50);
-        let rendered: String = segments
-            .iter()
-            .filter_map(|s| match s {
-                StrideSegment::Text { byte_range, .. } => Some(&row.text[byte_range.clone()]),
-                _ => None,
-            })
-            .collect();
-        for grapheme in ["e\u{301}", "👩\u{200d}💻", "🇺🇸", "🚀"] {
-            assert!(segments.iter().any(|s| matches!(s, StrideSegment::Text { byte_range, .. } if &row.text[byte_range.clone()] == grapheme)), "split grapheme: {grapheme:?}");
-        }
-        assert!(rendered.contains("e\u{301}"));
-        assert!(rendered.contains("👩\u{200d}💻"));
-        assert!(rendered.contains("🇺🇸"));
-        assert!(rendered.contains("🚀"));
-    }
-
-    #[test]
-    fn segment_run_by_stride_coalesces_box_lines_and_batches_ascii_and_cjk_separately() {
-        let grid = TerminalGridSize {
-            cols: 30,
-            rows: 4,
-            cell_width_px: 8,
-            cell_height_px: 18,
-        };
-        let mut emu =
-            TerminalEmulator::new(grid, TerminalScheme::dark(), 32).expect("alacritty emulator");
-        emu.feed_bytes("┌───⁴proc中文ok┐".as_bytes());
-        let snap = emu.snapshot(true).expect("snapshot");
-        let row = &snap.rows[0];
-        let segs = segment_run_by_stride(&row.text, &row.cells, 0..16);
-
-        // 0: `┌` (1 col procedural)
-        assert_eq!(
-            segs[0],
-            StrideSegment::Procedural {
-                col: 0,
-                span_cols: 1,
-                ch: '┌'
-            }
-        );
-        // 1: `───` coalesced into a single 3-col procedural span!
-        assert_eq!(
-            segs[1],
-            StrideSegment::Procedural {
-                col: 1,
-                span_cols: 3,
-                ch: '─'
-            }
-        );
-        // 2: `⁴` (1-col non-ASCII symbol at col 4)
-        assert!(matches!(
-            segs[2],
-            StrideSegment::Text {
-                col: 4,
-                cell_stride: 1,
-                is_ascii: false,
-                ..
-            }
-        ));
-        // 3: `proc` batched into one 1-col ASCII run at col 5
-        if let StrideSegment::Text {
-            col,
-            ref byte_range,
-            cell_stride,
-            is_ascii,
-        } = segs[3]
-        {
-            assert_eq!((col, cell_stride, is_ascii), (5, 1, true));
-            assert_eq!(&row.text[byte_range.clone()], "proc");
-        } else {
-            panic!("expected ASCII batch for 'proc', got {:?}", segs[3]);
-        }
-        // 4: `中文` batched into one 2-col CJK run at col 9 (`stride = 2`, 4 columns total!)
-        if let StrideSegment::Text {
-            col,
-            ref byte_range,
-            cell_stride,
-            is_ascii,
-        } = segs[4]
-        {
-            assert_eq!((col, cell_stride, is_ascii), (9, 2, false));
-            assert_eq!(&row.text[byte_range.clone()], "中文");
-        } else {
-            panic!("expected 2-col CJK batch for '中文', got {:?}", segs[4]);
-        }
-        // 5: `ok` batched at col 13 (`9 + 4 = 13`), followed by `┐` at col 15!
-        assert!(matches!(
-            segs[5],
-            StrideSegment::Text {
-                col: 13,
-                cell_stride: 1,
-                is_ascii: true,
-                ..
-            }
-        ));
-        assert_eq!(
-            segs[6],
-            StrideSegment::Procedural {
-                col: 15,
-                span_cols: 1,
-                ch: '┐'
-            }
-        );
     }
 
     #[test]

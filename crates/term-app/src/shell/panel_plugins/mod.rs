@@ -5,6 +5,7 @@
 //! metadata, body dispatch and persisted dock ids all read from the registry,
 //! so no dispatch `match`, enum arm or menu list needs editing.
 use super::*;
+use gpui::Focusable;
 
 /// Contract implemented by every dockable panel.
 pub(in crate::shell) trait PanelPlugin {
@@ -29,6 +30,54 @@ pub(in crate::shell) trait PanelPlugin {
 
     /// Render the panel body inside a dock pane.
     fn render_body(&self, wb: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement;
+}
+
+/// A panel that lives in its own GPUI entity and renders itself.
+struct EntityPanel<P> {
+    view: DockPanelView,
+    label_key: &'static str,
+    switcher: bool,
+    entity: Entity<P>,
+}
+
+impl<P: Render + Focusable> PanelPlugin for EntityPanel<P> {
+    fn view(&self) -> DockPanelView {
+        self.view
+    }
+
+    fn label_key(&self) -> &'static str {
+        self.label_key
+    }
+
+    fn swatch(&self) -> ColorRgba {
+        self.view.swatch_color()
+    }
+
+    fn show_in_switcher(&self) -> bool {
+        self.switcher
+    }
+
+    fn focus_handle(&self, _wb: &Workbench, cx: &App) -> FocusHandle {
+        self.entity.focus_handle(cx)
+    }
+
+    fn render_body(&self, _wb: &Workbench, _cx: &mut Context<Workbench>) -> gpui::AnyElement {
+        self.entity.clone().into_any_element()
+    }
+}
+
+fn entity_panel<P: Render + Focusable>(
+    view: DockPanelView,
+    label_key: &'static str,
+    switcher: bool,
+    entity: Entity<P>,
+) -> Box<dyn PanelPlugin> {
+    Box::new(EntityPanel {
+        view,
+        label_key,
+        switcher,
+        entity,
+    })
 }
 
 /// Body renderer signature for builtin panels.
@@ -93,18 +142,19 @@ impl PanelRegistry {
         let mut reg = Self {
             plugins: Vec::new(),
         };
-        reg.register(Box::new(explorer::ExplorerPanelAdapter::new(explorer)));
-        reg.register(Box::new(files::FilesPanelAdapter::new(files)));
-        reg.register(Box::new(sender::SenderPanelAdapter::new(sender)));
-        reg.register(Box::new(session::SessionPanelAdapter::new(session)));
-        reg.register(Box::new(monitor::MonitorPanelAdapter::new(monitor)));
+        use DockPanelView::{Explorer, Filer, Monitor, Sender, Sessions, Snippets, Tunnels};
+        reg.register(entity_panel(Explorer, "Explorer", true, explorer));
+        reg.register(entity_panel(Filer, "Files", true, files));
+        reg.register(entity_panel(Sender, "Sender", true, sender));
+        reg.register(entity_panel(Sessions, "Session", true, session));
+        reg.register(entity_panel(Monitor, "Monitor", true, monitor));
         reg.register(Box::new(BuiltinPanel {
-            view: DockPanelView::Snippets,
+            view: Snippets,
             label_key: "Snippets",
             switcher: false,
             render: body_snippets,
         }));
-        reg.register(Box::new(tunnels::TunnelsPanelAdapter::new(tunnels)));
+        reg.register(entity_panel(Tunnels, "Tunnels", false, tunnels));
         reg
     }
 

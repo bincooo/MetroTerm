@@ -4,6 +4,9 @@ mod render;
 
 use super::*;
 
+/// An item of a workspace window's context menu: label, action, enabled, icon.
+type WindowMenuItem = (&'static str, usize, bool, Option<IconName>);
+
 /// Detached menu surface anchored at content-relative `x`/`y`. Callers add
 /// click-away guards and rows.
 fn positioned_menu_panel(
@@ -14,6 +17,61 @@ fn positioned_menu_panel(
     width: f32,
 ) -> gpui::Stateful<gpui::Div> {
     term_ui::create_positioned_menu_panel(id, ui, x, y, width)
+}
+
+/// Row of the workspace window menu; callers add padding and the click handler.
+pub(in crate::shell) fn window_menu_row(
+    id: &'static str,
+    idx: usize,
+    (label, action, enabled, icon): WindowMenuItem,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row((id, action), gpui::transparent_black())
+        .gap(px(8.0))
+        .text_size(term_ui::ui_text_size(11.5))
+        .text_color(to_hsla(if enabled { ui.ink } else { ui.muted }))
+        .when(enabled, |el| {
+            el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
+        })
+        .child(
+            div()
+                .w(px(16.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .when_some(icon, |el, icon| {
+                    el.child(create_icon(icon, 15.0, to_hsla(ui.muted)))
+                }),
+        )
+        .child(div().flex_1().child(i18n(label)))
+        .when(action == 0 && idx < 9, |el| {
+            el.child(
+                div()
+                    .text_color(to_hsla(ui.muted))
+                    .child(format!("Ctrl+Shift+{}", idx + 1)),
+            )
+        })
+}
+
+/// The "Split" row of a dock pane's settings menu; callers add the click handler.
+pub(in crate::shell) fn pane_split_row(
+    id: &'static str,
+    can_split: bool,
+    ui: &UiTokens,
+) -> gpui::Stateful<gpui::Div> {
+    create_menu_row(id, gpui::transparent_black())
+        .gap(px(8.0))
+        .text_size(term_ui::ui_text_size(11.5))
+        .text_color(to_hsla(if can_split { ui.ink } else { ui.faint }))
+        .when(can_split, |el| {
+            el.cursor_pointer().hover(|s| s.bg(to_hsla(ui.menu_hover)))
+        })
+        .child(create_icon(
+            IconName::Layout,
+            14.0,
+            to_hsla(if can_split { ui.muted } else { ui.faint }),
+        ))
+        .child(i18n("Split"))
 }
 
 impl Workbench {
@@ -27,6 +85,16 @@ impl Workbench {
         }
     }
 
+    /// Zoom the pane of the tab the "more" popover was opened for.
+    fn terminal_more_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.terminal_more_target.clone();
+        self.close_popovers();
+        if let Some(idx) = target.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)) {
+            self.activate_terminal_tab(idx, cx);
+            self.run_tmux_command("z", false, false, window, cx);
+        }
+    }
+
     /// Close every pane group of the tab the "more" popover was opened for.
     fn terminal_more_close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ids = self
@@ -35,6 +103,131 @@ impl Workbench {
             .and_then(|id| self.terminal_split.as_ref().and_then(|tree| tree.group(id)))
             .unwrap_or_default();
         self.request_close_tabs(ids, window, cx);
+    }
+
+    pub(in crate::shell) fn terminal_is_split(&self) -> bool {
+        self.terminal_split
+            .as_ref()
+            .is_some_and(|tree| tree.leaf_count() > 1)
+    }
+
+    /// Rows of the terminal "more" menu: action, icon, label, shortcut. The
+    /// close actions (2 and 4) follow a separator.
+    pub(in crate::shell) fn terminal_more_items(
+        &self,
+    ) -> Vec<(usize, Option<IconName>, &'static str, &'static str)> {
+        let mut rows = vec![
+            (
+                0,
+                Some(IconName::SplitRow),
+                "Split Left / Right",
+                "Ctrl+B %",
+            ),
+            (
+                1,
+                Some(IconName::SplitColumn),
+                "Split Top / Bottom",
+                "Ctrl+B \"",
+            ),
+        ];
+        if self.terminal_is_split() {
+            rows.push((3, None, "Zoom Pane", "Ctrl+B z"));
+            rows.push((4, None, "Close Pane", "Ctrl+B x"));
+        } else {
+            rows.push((2, None, "Close all tabs", ""));
+        }
+        rows
+    }
+
+    pub(in crate::shell) fn run_terminal_more_action(
+        &mut self,
+        action: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            0 | 1 => self.terminal_more_split(action == 1, window, cx),
+            3 => self.terminal_more_zoom(window, cx),
+            _ => self.terminal_more_close_pane(window, cx),
+        }
+    }
+
+    pub(in crate::shell) fn window_menu_items(&self, idx: usize) -> [WindowMenuItem; 6] {
+        [
+            (
+                "Show Window",
+                0,
+                idx != self.current_window,
+                Some(IconName::Layout),
+            ),
+            ("Rename Window…", 1, true, Some(IconName::Rename)),
+            ("Move left", 2, idx > 0, None),
+            ("Move right", 3, idx + 1 < self.windows.len(), None),
+            ("New Window", 4, true, Some(IconName::Plus)),
+            (
+                "Close Window",
+                5,
+                self.windows.len() > 1,
+                Some(IconName::Close),
+            ),
+        ]
+    }
+
+    pub(in crate::shell) fn run_window_menu_action(
+        &mut self,
+        idx: usize,
+        action: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match action {
+            0 => self.switch_window(idx, window, cx),
+            1 => self.ask_window_dialog(WindowDialog::Rename(idx), window, cx),
+            2 => self.move_window(idx, -1, cx),
+            3 => self.move_window(idx, 1, cx),
+            4 => self.new_window(window, cx),
+            5 => self.ask_window_dialog(WindowDialog::Close(idx), window, cx),
+            _ => {}
+        }
+    }
+
+    /// Whether a dock pane is wide enough for both halves of a split to stay
+    /// large enough to render and resize (the dock resize threshold).
+    pub(in crate::shell) fn can_split_pane(&self, zone: DockZone, pane_idx: usize) -> bool {
+        let minimum = 2.0 * 85.0 + self.theme.metrics.splitter_hairline;
+        self.pane_split_spans
+            .borrow()
+            .get(&(zone, pane_idx))
+            .is_some_and(|span| *span >= minimum)
+    }
+
+    pub(in crate::shell) fn split_pane_from_menu(
+        &mut self,
+        zone: DockZone,
+        pane_idx: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_popovers();
+        if self.can_split_pane(zone, pane_idx) && self.dock_panes.split_pane(zone, pane_idx) {
+            self.status_message = "Panel split".into();
+            self.persist_workspaces(cx);
+        } else {
+            self.status_message = "Not enough space to split the panel".into();
+        }
+        cx.notify();
+    }
+
+    /// Panel views open as tabs in a dock pane.
+    pub(in crate::shell) fn pane_open_tabs(
+        &self,
+        zone: DockZone,
+        pane_idx: usize,
+    ) -> Vec<DockPanelView> {
+        self.dock_panes
+            .panes(zone)
+            .get(pane_idx)
+            .map(|pane| pane.open_tabs.clone())
+            .unwrap_or_default()
     }
 
     /// Open supported workbench menus in an independent native window. The parent overlay remains

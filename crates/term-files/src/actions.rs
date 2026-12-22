@@ -619,44 +619,6 @@ impl Panel {
             && self.state.filer.current_dir == directory
     }
 
-    pub fn filer_row_context_rows(&self, target: &Path, cx: &gpui::App) -> Vec<FilerMenuRow> {
-        if self.filer_is_remote(cx) {
-            filer_row_menu(
-                self.filer_row_is_dir(target, cx),
-                FilerRowMenuCaps {
-                    selected: !self.filer_selected_keys(cx).is_empty(),
-                    can_mutate: true,
-                    can_rename: true,
-                    can_create_folder: true,
-                    can_download: true,
-                    can_upload: true,
-                    has_home: true,
-                },
-            )
-        } else {
-            let is_dir = self
-                .state
-                .filer
-                .entries
-                .iter()
-                .find(|entry| entry.path == target)
-                .is_some_and(|entry| entry.is_dir_target);
-            let local = self.local_filer_allowed(cx);
-            filer_row_menu(
-                is_dir,
-                FilerRowMenuCaps {
-                    selected: self.state.filer.selected_path.is_some(),
-                    can_mutate: local,
-                    can_rename: local,
-                    can_create_folder: local,
-                    can_download: false,
-                    can_upload: false,
-                    has_home: std::env::var_os("HOME").is_some(),
-                },
-            )
-        }
-    }
-
     /// Menu rows for the active transport, with the transport flags supplied
     /// by the caller (safe to compute while the host is busy).
     #[must_use]

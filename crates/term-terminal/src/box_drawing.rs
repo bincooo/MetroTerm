@@ -147,33 +147,6 @@ const BOX_ARMS: [(u8, u8, u8, u8); 128] = [
     (0, 2, 0, 1), // 257F ╿
 ];
 
-/// Returns `Some(ch)` if `s` is a single Unicode character handled procedurally on the GPU cell grid.
-#[must_use]
-pub fn is_procedural_cell_glyph(s: &str) -> Option<char> {
-    let mut chars = s.chars();
-    let ch = chars.next()?;
-    if chars.next().is_some() {
-        return None;
-    }
-    matches!(ch, '\u{2500}'..='\u{259F}' | '\u{2800}'..='\u{28FF}').then_some(ch)
-}
-
-/// Returns `true` when consecutive identical cells can be merged into one continuous horizontal
-/// span with identical vertical geometry and zero inter-cell seams.
-#[must_use]
-pub const fn is_horizontally_coalesceable(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{2500}' // ─
-        | '\u{2501}' // ━
-        | '\u{2550}' // ═
-        | '\u{2580}' // ▀
-        | '\u{2581}'..='\u{2588}' // ▁..█
-        | '\u{2591}'..='\u{2593}' // ░▒▓
-        | '\u{2594}' // ▔
-    )
-}
-
 #[inline]
 fn push_dev_rect(
     out: &mut Vec<PaintQuad>,

@@ -1,9 +1,7 @@
-//! Application adapter for the Session panel crate: host services and panel
-//! plugin adapter over shared terminal tabs.
+//! Application adapter for the Session panel crate: host services over the
+//! shared terminal tabs.
 use super::*;
-use term_session::{
-    Host as SessionHost, Panel as SessionPanel, SessionAgentView, SessionTabKind, SessionTabView,
-};
+use term_session::{Host as SessionHost, SessionAgentView, SessionTabKind, SessionTabView};
 use term_theme::UiTokens;
 
 pub(in crate::shell) struct SessionHostAdapter {
@@ -18,10 +16,7 @@ impl SessionHostAdapter {
 
 impl SessionHost for SessionHostAdapter {
     fn theme(&self, cx: &App) -> MetroTheme {
-        self.workbench
-            .upgrade()
-            .map(|wb| wb.read(cx).theme.clone())
-            .unwrap_or_else(|| MetroTheme::for_mode(MetroThemeMode::Dark))
+        panel_host::theme(&self.workbench, cx)
     }
 
     fn active_tab_id(&self, cx: &App) -> Option<String> {
@@ -131,12 +126,7 @@ impl SessionHost for SessionHostAdapter {
     }
 
     fn close_popovers(&self, cx: &mut App) {
-        if let Some(wb) = self.workbench.upgrade() {
-            wb.update(cx, |wb, cx| {
-                wb.close_popovers();
-                cx.notify();
-            });
-        }
+        panel_host::close_popovers(&self.workbench, cx);
     }
 
     fn handle_tab_action(&self, id: &str, action: usize, window: &mut Window, cx: &mut App) {
@@ -171,41 +161,5 @@ impl SessionHost for SessionHostAdapter {
         _cx: &mut App,
     ) -> gpui::AnyElement {
         crate::shell::agent::agent_state_indicator(idx, state, ui)
-    }
-}
-
-pub(in crate::shell) struct SessionPanelAdapter {
-    entity: Entity<SessionPanel>,
-}
-
-impl SessionPanelAdapter {
-    pub(in crate::shell) fn new(entity: Entity<SessionPanel>) -> Self {
-        Self { entity }
-    }
-}
-
-impl PanelPlugin for SessionPanelAdapter {
-    fn view(&self) -> DockPanelView {
-        DockPanelView::Sessions
-    }
-
-    fn label_key(&self) -> &'static str {
-        "Session"
-    }
-
-    fn swatch(&self) -> ColorRgba {
-        DockPanelView::Sessions.swatch_color()
-    }
-
-    fn show_in_switcher(&self) -> bool {
-        true
-    }
-
-    fn focus_handle(&self, _wb: &Workbench, cx: &App) -> FocusHandle {
-        self.entity.read(cx).focus_handle()
-    }
-
-    fn render_body(&self, _wb: &Workbench, _cx: &mut Context<Workbench>) -> gpui::AnyElement {
-        self.entity.clone().into_any_element()
     }
 }

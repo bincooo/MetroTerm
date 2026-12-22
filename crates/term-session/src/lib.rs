@@ -6,7 +6,7 @@
 mod input;
 mod view;
 
-pub use view::{SessionDrag, context_menu_rows};
+pub use view::{PanelFocus, SessionDrag, context_menu_rows};
 
 use gpui::{AnyElement, App, Context, FocusHandle, Focusable, ScrollHandle, Window};
 use serde_json::Value;
@@ -130,7 +130,8 @@ pub struct Panel {
     pub(crate) edit_anchor: usize,
     pub(crate) edit_cursor: usize,
     pub(crate) ime_marked: Option<Range<usize>>,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) edit_dragging: bool,
     pub(crate) text_viewport: std::cell::RefCell<term_ui::TextViewport>,
 }
@@ -147,7 +148,7 @@ impl Panel {
             edit_anchor: 0,
             edit_cursor: 0,
             ime_marked: None,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             edit_dragging: false,
             text_viewport: std::cell::RefCell::new(term_ui::TextViewport::default()),
         }
@@ -193,6 +194,70 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
+        self.caret_blink.reset();
+    }
+
+    #[must_use]
+    pub fn filter_focused(&self) -> bool {
+        self.filter_focused
+    }
+
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while the filter input
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.filter_focused {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the filter caret should be painted: active filter, panel
+    /// holding window focus, active window, collapsed selection and a visible
+    /// blink phase. Render-time focus facts are the source of truth, so a
+    /// stale filter-focus flag can never keep a caret on screen.
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        term_ui::caret_visible(
+            self.filter_focused && focused,
+            window_active,
+            selection,
+            self.caret_blink.visible(),
+        )
+    }
+
+    /// Selection highlight shows only while the filter is focused in an active
+    /// window; the anchor/cursor data itself is always kept.
+    #[must_use]
+    pub fn visible_selection(
+        field_focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        (field_focused && window_active)
+            .then_some(selection)
+            .flatten()
+    }
+
+    /// Drop stale filter focus after the panel loses focus. Text and selection
+    /// data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if !self.filter_focused {
+            return false;
+        }
+        self.filter_focused = false;
+        true
     }
 
     pub fn activate_filter(&mut self, cx: &mut Context<Self>) {
@@ -200,7 +265,7 @@ impl Panel {
         self.edit_cursor = self.state.filter.len();
         self.edit_anchor = self.edit_cursor;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 

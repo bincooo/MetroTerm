@@ -99,6 +99,7 @@ fn main() -> Result<()> {
             view.update(cx, |workbench, vcx| {
                 workbench.observe_popup_parent(window, vcx);
                 workbench.observe_panel_focus(window, vcx);
+                workbench.observe_session_panel_focus(window, vcx);
             });
             let weak_view = view.downgrade();
             window.on_window_should_close(cx, move |window, cx| {

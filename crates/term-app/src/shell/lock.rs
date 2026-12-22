@@ -28,7 +28,7 @@ impl Workbench {
         self.active_input = field;
         self.edit_field = ActiveTextInput::None;
         self.ime_marked = None;
-        self.input_caret_on = true;
+        self.reset_caret();
         self.init_edit_selection(&*cx);
         window.focus(&self.focus_handle, cx);
         cx.notify();
@@ -345,7 +345,9 @@ impl Workbench {
             ActiveTextInput::SshPassword => &self.ssh_password,
             _ => &self.lock_state.lock_current,
         };
+        let focus = self.render_focus;
         let focused = self.active_input == field;
+        let field_focused = self.field_focused(focus, field);
         let (anchor, cursor) = self.edit_selection(field, value);
         let show_path = field == ActiveTextInput::SshPassword
             && self
@@ -361,8 +363,10 @@ impl Workbench {
                 masked_offset(value, i)
             }
         };
+        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
         let selection =
             (anchor != cursor).then(|| (to_mask(anchor.min(cursor)), to_mask(anchor.max(cursor))));
+        let caret_visible = self.caret_paintable(focus, field, raw_selection);
         let mask = if show_path {
             value.to_string()
         } else {
@@ -417,8 +421,8 @@ impl Workbench {
                     render_form_text(
                         value.to_string(),
                         cursor,
-                        (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor))),
-                        focused && self.input_caret_on,
+                        Self::visible_selection(focus, field_focused, raw_selection),
+                        caret_visible,
                         to_hsla(ui.ink),
                         to_hsla(ui.caret),
                         to_hsla(ui.control_focus),
@@ -427,8 +431,8 @@ impl Workbench {
                     render_form_text(
                         mask,
                         to_mask(cursor),
-                        selection,
-                        focused && self.input_caret_on,
+                        Self::visible_selection(focus, field_focused, selection),
+                        caret_visible,
                         to_hsla(ui.ink),
                         to_hsla(ui.caret),
                         to_hsla(ui.control_focus),
@@ -579,7 +583,7 @@ impl MetroDialogWindow {
                 ActiveTextInput::LockPassword
             };
             wb.edit_field = ActiveTextInput::None;
-            wb.input_caret_on = true;
+            wb.reset_caret();
             wcx.notify();
         });
         window.focus(&self.focus_handle, cx);
@@ -656,8 +660,12 @@ impl MetroDialogWindow {
             ActiveTextInput::LockPassword => &wb.lock_state.lock_password,
             _ => &wb.lock_state.lock_confirm,
         };
+        let focus = self.render_focus;
         let focused = wb.active_input == field;
+        let field_focused = wb.field_focused(focus, field);
         let (anchor, cursor) = wb.edit_selection(field, value);
+        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
+        let caret_visible = wb.caret_paintable(focus, field, raw_selection);
         let index = match field {
             ActiveTextInput::LockCurrent => 0,
             ActiveTextInput::LockPassword => 1,
@@ -686,8 +694,8 @@ impl MetroDialogWindow {
             } else {
                 masked_offset(value, cursor)
             },
-            selected,
-            focused && wb.input_caret_on,
+            Workbench::visible_selection(focus, field_focused, selected),
+            caret_visible,
             to_hsla(ui.ink),
             to_hsla(ui.caret),
             to_hsla(ui.control_focus),
@@ -734,7 +742,7 @@ impl MetroDialogWindow {
                 this.workbench.update(dcx, |wb, wcx| {
                     wb.active_input = field;
                     wb.edit_field = ActiveTextInput::None;
-                    wb.input_caret_on = true;
+                    wb.reset_caret();
                     wcx.notify();
                 });
                 dcx.stop_propagation();

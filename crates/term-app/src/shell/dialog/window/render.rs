@@ -25,11 +25,13 @@ impl MetroDialogWindow {
         #[cfg(test)]
         let scrollback_probe = self.scrollback_number_bounds.clone();
 
-        let (value_before, value_after, value_selected) = self
-            .workbench
-            .read(cx)
-            .number_display_parts(id_base, value_text, is_focused);
-        let caret_on = self.workbench.read(cx).input_caret_on;
+        let wb = self.workbench.read(cx);
+        let focus = self.render_focus;
+        let (value_before, value_after, value_selected) =
+            wb.number_display_parts(id_base, value_text, is_focused);
+        let field_focused = wb.field_focused(focus, ActiveTextInput::NumberField(id_base));
+        let caret_visible =
+            wb.caret_paintable(focus, ActiveTextInput::NumberField(id_base), value_selected);
         let hover_part = self
             .hovered_stepper
             .and_then(|(id, part)| (id == id_base).then_some(part));
@@ -144,8 +146,8 @@ impl MetroDialogWindow {
                             term_ui::render_number_value(
                                 value_before,
                                 value_after,
-                                value_selected,
-                                is_focused && caret_on,
+                                Workbench::visible_selection(focus, field_focused, value_selected),
+                                caret_visible,
                                 text_col,
                                 to_hsla(ui.caret),
                                 to_hsla(ui.control_focus),
@@ -290,7 +292,7 @@ impl MetroDialogWindow {
                                         wb.commit_number_edit(wcx);
                                         wb.active_input = ActiveTextInput::PaletteSearch;
                                         wb.edit_field = ActiveTextInput::None;
-                                        wb.input_caret_on = true;
+                                        wb.reset_caret();
                                         wcx.notify();
                                     });
                                 }))
@@ -304,6 +306,7 @@ impl MetroDialogWindow {
                                     query_raw.clone(),
                                     0,
                                     wb.edit_value_view(
+                                        self.render_focus,
                                         ActiveTextInput::PaletteSearch,
                                         &query_raw,
                                         if query_raw.is_empty() && !is_search_focused {

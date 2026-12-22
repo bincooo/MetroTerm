@@ -224,7 +224,7 @@ impl Workbench {
         self.edit_anchor = edit.anchor;
         self.ime_field = field;
         self.ime_marked = edit.marked;
-        self.input_caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 }

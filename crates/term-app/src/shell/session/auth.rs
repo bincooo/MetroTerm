@@ -172,6 +172,7 @@ impl Workbench {
         self.edit_field = ActiveTextInput::None;
         self.ime_marked = None;
         self.active_input = ActiveTextInput::SshPassword;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }

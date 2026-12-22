@@ -218,7 +218,9 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
+        let focus = self.render_focus;
         let active = wb.active_input == ActiveTextInput::ProxyTestPassword;
+        let field_focused = wb.field_focused(focus, ActiveTextInput::ProxyTestPassword);
         // One visibility flag serves both the session form and the global proxy dialog.
         let show = self.proxy_password_visible;
         let mask = masked_text(&wb.proxy_state.proxy_test_password);
@@ -232,6 +234,9 @@ impl MetroDialogWindow {
                 masked_offset(&wb.proxy_state.proxy_test_password, anchor.max(cursor)),
             )
         });
+        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
+        let caret_visible =
+            wb.caret_paintable(focus, ActiveTextInput::ProxyTestPassword, raw_selection);
         let masked_cursor = masked_offset(&wb.proxy_state.proxy_test_password, cursor);
         create_form_text_input("ns-proxy-test-password", ui, active)
             .when(active, |el| {
@@ -250,7 +255,7 @@ impl MetroDialogWindow {
                             wb.edit_anchor = 0;
                             wb.edit_cursor = wb.proxy_state.proxy_test_password.len();
                         }
-                        wb.input_caret_on = true;
+                        wb.reset_caret();
                         wcx.notify();
                     });
                     dcx.stop_propagation();
@@ -263,7 +268,7 @@ impl MetroDialogWindow {
                         ActiveTextInput::ProxyTestPassword,
                         text.clone(),
                         0,
-                        wb.edit_value_view(ActiveTextInput::ProxyTestPassword, &text, &text),
+                        wb.edit_value_view(focus, ActiveTextInput::ProxyTestPassword, &text, &text),
                         self.workbench.clone(),
                         self.focus_handle.clone(),
                     )
@@ -276,8 +281,8 @@ impl MetroDialogWindow {
                         render_form_text(
                             mask,
                             masked_cursor,
-                            masked_selection,
-                            active && wb.input_caret_on,
+                            Workbench::visible_selection(focus, field_focused, masked_selection),
+                            caret_visible,
                             to_hsla(ui.ink),
                             to_hsla(ui.caret),
                             to_hsla(ui.control_focus),

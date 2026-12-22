@@ -132,6 +132,7 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
+        let focus = self.render_focus;
         let active = wb.active_input == field;
         create_form_text_input(id, ui, active)
             .when(active, |el| {
@@ -144,7 +145,7 @@ impl MetroDialogWindow {
                     wb.commit_number_edit(wcx);
                     wb.active_input = field;
                     wb.edit_field = ActiveTextInput::None;
-                    wb.input_caret_on = true;
+                    wb.reset_caret();
                     wcx.notify();
                 });
             }))
@@ -153,6 +154,7 @@ impl MetroDialogWindow {
                 value.clone(),
                 0,
                 wb.edit_value_view(
+                    focus,
                     field,
                     &value,
                     if value.is_empty() && !active {
@@ -396,16 +398,20 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
+        let focus = self.render_focus;
         let active = wb.active_input == field;
+        let field_focused = wb.field_focused(focus, field);
         let value = wb.ime_text_for(field, &*cx).unwrap_or_default();
         let show = self.ssh_password_visible;
         let (anchor, cursor) = wb.edit_selection(field, &value);
+        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
         let selection = (anchor != cursor).then(|| {
             (
                 masked_offset(&value, anchor.min(cursor)),
                 masked_offset(&value, anchor.max(cursor)),
             )
         });
+        let caret_visible = wb.caret_paintable(focus, field, raw_selection);
         let masked_cursor = masked_offset(&value, cursor);
         let mask = masked_text(&value);
         create_form_text_input(id, ui, active)
@@ -426,7 +432,7 @@ impl MetroDialogWindow {
                             wb.edit_anchor = 0;
                             wb.edit_cursor = len;
                         }
-                        wb.input_caret_on = true;
+                        wb.reset_caret();
                         wcx.notify();
                     });
                     dcx.stop_propagation();
@@ -439,7 +445,7 @@ impl MetroDialogWindow {
                         field,
                         text.clone(),
                         0,
-                        wb.edit_value_view(field, &text, &text),
+                        wb.edit_value_view(focus, field, &text, &text),
                         self.workbench.clone(),
                         self.focus_handle.clone(),
                     )
@@ -450,8 +456,8 @@ impl MetroDialogWindow {
                         render_form_text(
                             mask,
                             masked_cursor,
-                            selection,
-                            active && wb.input_caret_on,
+                            Workbench::visible_selection(focus, field_focused, selection),
+                            caret_visible,
                             to_hsla(ui.ink),
                             to_hsla(ui.caret),
                             to_hsla(ui.control_focus),
@@ -1229,7 +1235,7 @@ impl MetroDialogWindow {
                         .children(serial_devices.into_iter().take(32).enumerate().map(|(i, device)| {
                             let chosen = device.clone();
                             create_segmented_option(("ns-device", i), draft_host == device, true, &ui)
-                                .on_click(cx.listener(move |this, _, _, dcx| this.workbench.update(dcx, |wb, wcx| { wb.draft_state.draft_session_host = chosen.clone(); wcx.notify(); })))
+                                .on_click(cx.listener(move |this, _, _, dcx| this.workbench.update(dcx, |wb, wcx| { wb.draft_state.draft_session_host = chosen.clone(); wb.reset_caret(); wcx.notify(); })))
                                 .child(device)
                         }))))
                     .when(tk == TransportKind::Serial, |el| el.child(create_form_section()

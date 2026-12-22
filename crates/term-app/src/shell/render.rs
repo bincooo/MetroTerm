@@ -21,6 +21,7 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.render_focus = CaretFocus::new(&self.focus_handle, window);
         self.update_agent_viewed(window.is_window_active(), window.is_visible(), cx);
         if cfg!(target_os = "linux") && self.requested_decorations != Some(self.native_titlebar) {
             self.requested_decorations = Some(self.native_titlebar);

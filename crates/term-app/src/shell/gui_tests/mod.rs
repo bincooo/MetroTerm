@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex};
 mod agent_gui_test;
 mod auth_gui_test;
 #[cfg(target_os = "linux")]
+mod caret_gui_test;
+#[cfg(target_os = "linux")]
 mod controls_gui_test;
 #[cfg(target_os = "linux")]
 mod export_gui_test;

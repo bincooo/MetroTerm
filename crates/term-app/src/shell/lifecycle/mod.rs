@@ -315,6 +315,7 @@ impl Workbench {
                 // Panel carets flip on the same single tick, through each
                 // panel's uniform entry point (no private timers).
                 explorer_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
+                files_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
             }
         })
         .detach();

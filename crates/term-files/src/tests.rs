@@ -419,3 +419,14 @@ fn workspace_fragment_round_trip_is_typed_and_ignores_unknown_keys() {
         original.filer.current_dir.as_path()
     );
 }
+
+#[test]
+fn visible_selection_hides_on_blur_and_keeps_the_anchor_cursor_data() {
+    assert_eq!(
+        Panel::visible_selection(true, true, Some((1, 4))),
+        Some((1, 4))
+    );
+    assert_eq!(Panel::visible_selection(true, false, Some((1, 4))), None);
+    assert_eq!(Panel::visible_selection(false, true, Some((1, 4))), None);
+    assert_eq!(Panel::visible_selection(true, true, None), None);
+}

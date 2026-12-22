@@ -275,8 +275,10 @@ impl Render for Workbench {
             .when(files_operation_open, |el| {
                 let theme = self.theme.clone();
                 let status = self.status_message.clone();
+                let focus =
+                    term_files::PanelFocus::new(&self.files_panel.read(cx).focus_handle(), window);
                 let overlay = self.files_panel.update(&mut *cx, |panel, pcx| {
-                    panel.render_operation_overlay(&theme, &status, pcx)
+                    panel.render_operation_overlay(&theme, &status, focus, pcx)
                 });
                 el.child(overlay)
             })

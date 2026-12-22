@@ -343,4 +343,18 @@ impl Workbench {
     pub(in crate::shell) fn files_panel_focused(&self, window: &Window, cx: &App) -> bool {
         self.files_panel.read(cx).focus_handle().is_focused(window)
     }
+
+    /// Clear a stale Files active field, notifying the panel and shell.
+    pub(in crate::shell) fn clear_files_field(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.files_panel.update(cx, |panel, pcx| {
+            let cleared = panel.clear_stale_field();
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        });
+        if cleared {
+            cx.notify();
+        }
+    }
 }

@@ -2,7 +2,14 @@
 
 MetroTerm 是一款基于 Rust 与 GPUI 开发的桌面终端工作台。它把本地终端、远程连接、文件管理、系统监视和批量命令集中在同一个窗口里，界面采用直角 Metro 风格，提供 Dark、Light、Gold 三套配色。
 
-视觉风格与四分区布局参考了 [bincooo/MetroTerm](https://github.com/bincooo/MetroTerm)。
+## 预览
+
+<table>
+  <tr>
+    <td><img width="570" src="https://github.com/user-attachments/assets/b608f34d-2715-4f41-993a-c201e960078d" /></td>
+    <td><img width="570" src="https://github.com/user-attachments/assets/213a67cd-80c1-4ce0-812c-8d1a735b4e27" /></td>
+  </tr>
+</table>
 
 ## 主要功能
 

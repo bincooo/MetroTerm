@@ -53,13 +53,21 @@ impl Render for Workbench {
         self.mono_font_family = mono_family;
         let explorer_dialog_open = self.explorer_panel.read(cx).dialog_open();
         let files_operation_open = self.files_operation_overlay_open(cx);
-        // Ensure clicking into any terminal or panel releases workbench input capture
-        if !self.focus_handle.is_focused(window)
+        // An asynchronously surfaced SSH password prompt must take keyboard
+        // focus so its field paints a caret and receives typing; otherwise the
+        // stale-input cleanup below would drop it on the next frame.
+        if self.ssh_password_prompt.is_some()
+            && self.lock_state.lock_view.is_none()
             && self.layout.active_modal.is_none()
-            && self.active_input != ActiveTextInput::None
+            && self.dialog_state.dialog_window.is_none()
+            && !self.focus_handle.is_focused(window)
         {
-            self.commit_number_edit(cx);
-            self.active_input = ActiveTextInput::None;
+            window.focus(&self.focus_handle, cx);
+        }
+        let focus = CaretFocus::new(&self.focus_handle, window);
+        // Ensure clicking into any terminal or panel releases workbench input capture
+        if !self.focus_handle.is_focused(window) {
+            self.clear_stale_input_when_unowned(cx);
         }
         // Keep active terminal cursor blinking smoothly whenever no modal/text input is capturing keyboard
         let blink_allowed = self.cursor_blink
@@ -133,9 +141,7 @@ impl Render for Workbench {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
-                    if this.active_input != ActiveTextInput::None {
-                        this.commit_number_edit(cx);
-                        this.active_input = ActiveTextInput::None;
+                    if this.clear_stale_input(cx) {
                         cx.notify();
                     }
                 }),

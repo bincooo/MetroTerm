@@ -135,30 +135,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let focus_handle = self.monitor_panel.read(cx).focus_handle();
-        cx.on_blur(&focus_handle, window, |this, _window, cx| {
-            this.clear_monitor_field(cx);
-        })
-        .detach();
-        cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
-                this.clear_monitor_field(cx);
-            }
-        })
-        .detach();
-    }
-
-    /// Clear a stale Monitor search focus flag, notifying the panel and shell.
-    fn clear_monitor_field(&mut self, cx: &mut Context<Self>) {
-        let cleared = self.monitor_panel.update(cx, |panel, pcx| {
-            let cleared = panel.clear_stale_field();
-            if cleared {
-                pcx.notify();
-            }
-            cleared
-        });
-        if cleared {
-            cx.notify();
-        }
+        panel_host::observe_field_focus(
+            self.monitor_panel.clone(),
+            focus_handle,
+            window,
+            cx,
+            |panel| panel.clear_stale_field(),
+        );
     }
 
     pub(in crate::shell) fn monitor_activated(&mut self, cx: &mut Context<Self>) {

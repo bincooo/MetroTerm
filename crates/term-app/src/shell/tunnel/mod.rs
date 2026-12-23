@@ -263,7 +263,6 @@ impl DialogHost for MetroDialogWindow {
 
     fn render_text_field(
         &self,
-        focus: CaretFocus,
         id: &'static str,
         field: TunnelField,
         value: String,
@@ -271,6 +270,7 @@ impl DialogHost for MetroDialogWindow {
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let focus = self.render_focus;
         let input = match field {
             TunnelField::Name => ActiveTextInput::TunnelName,
             TunnelField::Bind => ActiveTextInput::TunnelBind,

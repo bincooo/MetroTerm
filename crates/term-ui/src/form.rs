@@ -18,7 +18,7 @@ pub const METRO_COMPACT_FORM_HEIGHT: f32 = 26.0;
 
 /// Fieldset with a real gap in the top border for the title. The line is
 /// built from separate segments so it cannot show through text in any theme.
-pub fn create_settings_fieldset(
+pub fn create_fieldset(
     title: impl Into<SharedString>,
     ui: &UiTokens,
     body: impl IntoElement,
@@ -1221,7 +1221,7 @@ mod select_tests {
     #[test]
     fn settings_fieldset_returns_a_div() {
         let ui = term_theme::MetroTheme::for_mode(term_theme::MetroThemeMode::Dark).ui;
-        let _: gpui::Div = create_settings_fieldset("Category", &ui, gpui::div());
+        let _: gpui::Div = create_fieldset("Category", &ui, gpui::div());
     }
 }
 

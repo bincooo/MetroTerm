@@ -10,11 +10,10 @@ use std::rc::Rc;
 use term_i18n::i18n;
 use term_theme::UiTokens;
 use term_ui::{
-    CaretFocus, IconName, create_checkbox, create_dialog_body, create_dialog_content,
-    create_dialog_footer, create_dialog_primary_button, create_dialog_scroll_content,
-    create_dialog_secondary_button, create_form_label, create_icon, create_segmented_group,
-    create_segmented_option, create_select_indicator, create_select_trigger, create_select_value,
-    to_hsla, ui_text_size,
+    IconName, create_checkbox, create_dialog_body, create_dialog_content, create_dialog_footer,
+    create_dialog_primary_button, create_dialog_scroll_content, create_dialog_secondary_button,
+    create_form_label, create_icon, create_segmented_group, create_segmented_option,
+    create_select_indicator, create_select_trigger, create_select_value, to_hsla, ui_text_size,
 };
 
 /// Editable text field identities inside the tunnel dialog.
@@ -42,7 +41,6 @@ pub trait DialogHost: Sized + 'static {
     #[allow(clippy::too_many_arguments)]
     fn render_text_field(
         &self,
-        focus: CaretFocus,
         id: &'static str,
         field: TunnelField,
         value: String,
@@ -59,11 +57,7 @@ pub trait DialogHost: Sized + 'static {
 }
 
 /// Render the tunnel dialog body and footer into the host's dialog window.
-pub fn render_tunnel_dialog_body<H: DialogHost>(
-    host: &H,
-    focus: CaretFocus,
-    cx: &mut Context<H>,
-) -> impl IntoElement {
+pub fn render_tunnel_dialog_body<H: DialogHost>(host: &H, cx: &mut Context<H>) -> impl IntoElement {
     let ui = host.ui(&*cx);
     let draft = host.draft(&*cx);
     let edit_id = host.edit_id(&*cx);
@@ -155,7 +149,6 @@ pub fn render_tunnel_dialog_body<H: DialogHost>(
                                         &ui,
                                     ))
                                     .child(host.render_text_field(
-                                        focus,
                                         "tunnel-name",
                                         TunnelField::Name,
                                         draft.name.clone(),
@@ -231,7 +224,6 @@ pub fn render_tunnel_dialog_body<H: DialogHost>(
                                         &ui,
                                     ))
                                     .child(host.render_text_field(
-                                        focus,
                                         "tunnel-bind",
                                         TunnelField::Bind,
                                         draft.bind_host.clone(),
@@ -248,7 +240,6 @@ pub fn render_tunnel_dialog_body<H: DialogHost>(
                                     .gap(px(6.0))
                                     .child(create_form_label(i18n("Port").to_uppercase(), &ui))
                                     .child(host.render_text_field(
-                                        focus,
                                         "tunnel-bind-port",
                                         TunnelField::BindPort,
                                         draft.bind_port.clone(),
@@ -276,7 +267,6 @@ pub fn render_tunnel_dialog_body<H: DialogHost>(
                                             &ui,
                                         ))
                                         .child(host.render_text_field(
-                                            focus,
                                             "tunnel-target",
                                             TunnelField::Target,
                                             draft.target_host.clone(),
@@ -293,7 +283,6 @@ pub fn render_tunnel_dialog_body<H: DialogHost>(
                                         .gap(px(6.0))
                                         .child(create_form_label(i18n("Port").to_uppercase(), &ui))
                                         .child(host.render_text_field(
-                                            focus,
                                             "tunnel-target-port",
                                             TunnelField::TargetPort,
                                             draft.target_port.clone(),

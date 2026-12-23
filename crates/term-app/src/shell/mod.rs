@@ -1333,6 +1333,9 @@ pub struct MetroDialogWindow {
     focus_probes: focus::FocusProbes,
     modal: ActiveModal,
     focus_handle: FocusHandle,
+    /// Focus facts captured at the top of this dialog window's render, read by
+    /// the exported tunnel dialog body during that same render.
+    render_focus: CaretFocus,
     scroll_handle: ScrollHandle,
     /// Whether the "add snippet" form overlay is open inside the Snippets dialog.
     snippet_add_open: bool,

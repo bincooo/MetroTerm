@@ -14,7 +14,6 @@ impl MetroDialogWindow {
         unit_suffix: Option<&'static str>,
         at_min: bool,
         at_max: bool,
-        is_focused: bool,
         ui: &UiTokens,
         on_step: impl Fn(&mut Workbench, i32, &mut Context<Workbench>) + 'static,
         cx: &mut Context<Self>,
@@ -27,9 +26,9 @@ impl MetroDialogWindow {
         let scrollback_probe = self.scrollback_number_bounds.clone();
 
         let wb = self.workbench.read(cx);
-        let (value_before, value_after, value_selected) =
-            wb.number_display_parts(id_base, value_text, is_focused);
         let field_focused = wb.field_focused(focus, ActiveTextInput::NumberField(id_base));
+        let (value_before, value_after, value_selected) =
+            wb.number_display_parts(id_base, value_text, field_focused);
         let caret_visible =
             wb.caret_paintable(focus, ActiveTextInput::NumberField(id_base), value_selected);
         let hover_part = self
@@ -40,7 +39,7 @@ impl MetroDialogWindow {
         let dn_hovered = hover_part == Some(StepperHoverPart::Down) && !at_min;
 
         let dark = self.workbench.read(cx).layout.theme_mode == MetroThemeMode::Dark;
-        let colors = term_ui::number_stepper_colors(ui, dark, is_focused, box_hovered);
+        let colors = term_ui::number_stepper_colors(ui, dark, field_focused, box_hovered);
         let line_col = colors.line;
         let focus_col = colors.focus;
         let bg_col = colors.background;
@@ -51,7 +50,7 @@ impl MetroDialogWindow {
             ui,
             dark,
             at_max,
-            is_focused,
+            field_focused,
             box_hovered,
             up_hovered,
         ));
@@ -59,7 +58,7 @@ impl MetroDialogWindow {
             ui,
             dark,
             at_min,
-            is_focused,
+            field_focused,
             box_hovered,
             dn_hovered,
         ));
@@ -69,7 +68,7 @@ impl MetroDialogWindow {
             width_px,
             height_px,
             bg_col,
-            if is_focused || box_hovered {
+            if field_focused || box_hovered {
                 focus_col
             } else {
                 line_col
@@ -258,7 +257,7 @@ impl MetroDialogWindow {
         let ui = wb.theme.ui;
         let query_raw = wb.palette_query.clone();
         let q = query_raw.to_lowercase();
-        let is_search_focused = wb.active_input == ActiveTextInput::PaletteSearch;
+        let is_search_focused = wb.field_focused(focus, ActiveTextInput::PaletteSearch);
         let commands = Self::palette_commands(wb, &*cx);
 
         create_dialog_body()

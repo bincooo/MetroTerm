@@ -154,31 +154,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let focus_handle = self.sender_panel.read(cx).focus_handle();
-        cx.on_blur(&focus_handle, window, |this, _window, cx| {
-            this.clear_sender_field(cx);
-        })
-        .detach();
-        cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
-                this.clear_sender_field(cx);
-            }
-        })
-        .detach();
-    }
-
-    /// Clear a stale Sender input field after the panel or window loses focus.
-    /// Text and selection data stay intact so refocusing restores them.
-    fn clear_sender_field(&mut self, cx: &mut Context<Self>) {
-        let cleared = self.sender_panel.update(cx, |panel, pcx| {
-            let cleared = panel.clear_stale_field();
-            if cleared {
-                pcx.notify();
-            }
-            cleared
-        });
-        if cleared {
-            cx.notify();
-        }
+        panel_host::observe_field_focus(
+            self.sender_panel.clone(),
+            focus_handle,
+            window,
+            cx,
+            |panel| panel.clear_stale_field(),
+        );
     }
 
     pub fn dispatch_sender(&mut self, cx: &mut Context<Self>) {

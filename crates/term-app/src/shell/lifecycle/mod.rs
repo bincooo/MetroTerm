@@ -116,10 +116,7 @@ impl Workbench {
     pub fn observe_popup_parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus_handle = self.focus_handle.clone();
         cx.on_blur(&focus_handle, window, |this, _window, cx| {
-            if this.layout.active_modal.is_none()
-                && !this.dialog_state.native_confirmation_open
-                && this.clear_stale_input(cx)
-            {
+            if this.clear_stale_input_when_unowned(cx) {
                 cx.notify();
             }
         })
@@ -130,10 +127,7 @@ impl Workbench {
                 this.tmux_resize_repeat = None;
                 // Whole-window deactivation hides the caret immediately; also
                 // drop stale active-input flags unless a separate dialog owns them.
-                if this.layout.active_modal.is_none()
-                    && !this.dialog_state.native_confirmation_open
-                    && this.clear_stale_input(cx)
-                {
+                if this.clear_stale_input_when_unowned(cx) {
                     cx.notify();
                 }
             } else if this.dialog_state.dialog_window.is_some()

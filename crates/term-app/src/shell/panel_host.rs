@@ -35,3 +35,46 @@ pub(in crate::shell) fn close_popovers(workbench: &WeakEntity<Workbench>, cx: &m
         });
     }
 }
+
+/// Watch a docked panel's focus so its stale active-field flag is cleared when
+/// the panel loses window focus or the window loses OS focus. Text and
+/// selection data survive the blur.
+pub(in crate::shell) fn observe_field_focus<T: 'static>(
+    panel: Entity<T>,
+    focus_handle: FocusHandle,
+    window: &mut Window,
+    cx: &mut Context<Workbench>,
+    clear: fn(&mut T) -> bool,
+) {
+    let blur_panel = panel.clone();
+    cx.on_blur(&focus_handle, window, move |wb, _window, cx| {
+        if wb.clear_panel_field(&blur_panel, clear, cx) {
+            cx.notify();
+        }
+    })
+    .detach();
+    cx.observe_window_activation(window, move |wb, window, cx| {
+        if !window.is_window_active() && wb.clear_panel_field(&panel, clear, cx) {
+            cx.notify();
+        }
+    })
+    .detach();
+}
+
+impl Workbench {
+    /// Clear stale input focus on one docked panel, notifying the panel and shell.
+    fn clear_panel_field<T: 'static>(
+        &mut self,
+        panel: &Entity<T>,
+        clear: fn(&mut T) -> bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        panel.update(cx, |panel, pcx| {
+            let cleared = clear(panel);
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        })
+    }
+}

@@ -26,7 +26,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.active_input = field;
-        self.edit_field = ActiveTextInput::None;
         self.ime_marked = None;
         self.reset_caret();
         self.init_edit_selection(&*cx);
@@ -346,8 +345,8 @@ impl Workbench {
             ActiveTextInput::SshPassword => &self.ssh_password,
             _ => &self.lock_state.lock_current,
         };
-        let focused = self.active_input == field;
         let field_focused = self.field_focused(focus, field);
+        let focused = field_focused;
         let (anchor, cursor) = self.edit_selection(field, value);
         let show_path = field == ActiveTextInput::SshPassword
             && self
@@ -667,8 +666,8 @@ impl MetroDialogWindow {
             ActiveTextInput::LockPassword => &wb.lock_state.lock_password,
             _ => &wb.lock_state.lock_confirm,
         };
-        let focused = wb.active_input == field;
         let field_focused = wb.field_focused(focus, field);
+        let focused = field_focused;
         let (anchor, cursor) = wb.edit_selection(field, value);
         let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
         let caret_visible = wb.caret_paintable(focus, field, raw_selection);

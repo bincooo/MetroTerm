@@ -166,31 +166,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let explorer_focus = self.explorer_panel.read(cx).focus_handle();
-        cx.on_blur(&explorer_focus, window, |this, _window, cx| {
-            this.clear_explorer_field(cx);
-        })
-        .detach();
-        cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() {
-                this.clear_explorer_field(cx);
-            }
-        })
-        .detach();
-    }
-
-    /// Clear a stale Explorer active field, notifying the panel and shell.
-    fn clear_explorer_field(&mut self, cx: &mut Context<Self>) {
-        let cleared = self.explorer_panel.update(cx, |panel, pcx| {
-            let cleared = panel.clear_stale_field();
-            if cleared {
-                pcx.notify();
-            }
-            cleared
-        });
-        if cleared {
-            cx.notify();
-        }
+        let focus_handle = self.explorer_panel.read(cx).focus_handle();
+        panel_host::observe_field_focus(
+            self.explorer_panel.clone(),
+            focus_handle,
+            window,
+            cx,
+            |panel| panel.clear_stale_field(),
+        );
     }
 
     pub(in crate::shell) fn explorer_tree<'a>(&self, cx: &'a App) -> &'a ExplorerTree {

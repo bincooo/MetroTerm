@@ -41,14 +41,30 @@ impl Workbench {
     }
 
     /// Drop stale input focus after the surface loses focus. Text and
-    /// selection data stay intact so refocusing restores them.
+    /// selection data stay intact so refocusing restores them; a pending
+    /// number draft is applied without being discarded.
     pub(in crate::shell) fn clear_stale_input(&mut self, cx: &mut Context<Self>) -> bool {
         if self.active_input == ActiveTextInput::None {
             return false;
         }
-        self.commit_number_edit(cx);
+        if let Some(draft) = self.number_draft.clone() {
+            self.apply_number_draft(&draft, cx);
+        }
         self.active_input = ActiveTextInput::None;
         true
+    }
+
+    /// Clear stale Workbench input focus unless another modal or native
+    /// confirmation owns the keyboard. Shared by blur, window-activation and
+    /// render fallbacks so their guards cannot drift apart.
+    pub(in crate::shell) fn clear_stale_input_when_unowned(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.layout.active_modal.is_some() || self.dialog_state.native_confirmation_open {
+            return false;
+        }
+        self.clear_stale_input(cx)
     }
 
     /// Whether `field` owns keyboard focus in the window described by `focus`.
@@ -140,6 +156,12 @@ impl Workbench {
         let Some(draft) = self.number_draft.take() else {
             return;
         };
+        self.apply_number_draft(&draft, cx);
+    }
+
+    /// Apply a number draft's text to the bound setting without consuming the
+    /// draft, so blur can commit while preserving the draft text and selection.
+    fn apply_number_draft(&mut self, draft: &NumberDraft, cx: &mut Context<Self>) {
         if let Ok(value) = draft.text.parse::<f64>()
             && value.is_finite()
             && value >= 0.0
@@ -267,7 +289,7 @@ impl Workbench {
         field: ActiveTextInput,
         text: &str,
     ) -> (usize, usize) {
-        if self.active_input != field || self.edit_field != field {
+        if self.edit_field != field {
             return (text.len(), text.len());
         }
         let clamp = |n: usize| {
@@ -441,7 +463,7 @@ impl Workbench {
                 window.focus(&focus, cx);
                 let byte = offsets[(pos / PASSWORD_MASK.len_utf8()).min(offsets.len() - 1)];
                 entity.update(cx, |this, cx| {
-                    let previous = this.edit_field == field && this.active_input == field;
+                    let previous = this.edit_field == field;
                     this.commit_number_edit(cx);
                     this.active_input = field;
                     if !ev.modifiers.shift || !previous {

@@ -135,9 +135,9 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let active = wb.active_input == field;
-        create_form_text_input(id, ui, active)
-            .when(active, |el| {
+        let field_focused = wb.field_focused(focus, field);
+        create_form_text_input(id, ui, field_focused)
+            .when(field_focused, |el| {
                 el.child(ime::anchor(cx.entity(), self.focus_handle.clone()))
             })
             .on_click(cx.listener(move |this, _, window, dcx| {
@@ -159,7 +159,7 @@ impl MetroDialogWindow {
                     focus,
                     field,
                     &value,
-                    if value.is_empty() && !active {
+                    if value.is_empty() && !field_focused {
                         placeholder
                     } else {
                         &value
@@ -414,7 +414,6 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let active = wb.active_input == field;
         let field_focused = wb.field_focused(focus, field);
         let value = wb.ime_text_for(field, &*cx).unwrap_or_default();
         let show = self.ssh_password_visible;
@@ -429,8 +428,8 @@ impl MetroDialogWindow {
         let caret_visible = wb.caret_paintable(focus, field, raw_selection);
         let masked_cursor = masked_offset(&value, cursor);
         let mask = masked_text(&value);
-        create_form_text_input(id, ui, active)
-            .when(active, |el| {
+        create_form_text_input(id, ui, field_focused)
+            .when(field_focused, |el| {
                 el.child(ime::anchor(cx.entity(), self.focus_handle.clone()))
             })
             .on_mouse_down(
@@ -465,7 +464,7 @@ impl MetroDialogWindow {
                         self.focus_handle.clone(),
                     )
                 } else {
-                    let content = if mask.is_empty() && !active {
+                    let content = if mask.is_empty() && !field_focused {
                         div().text_color(to_hsla(ui.placeholder)).child(placeholder)
                     } else {
                         render_form_text(
@@ -685,7 +684,7 @@ impl MetroDialogWindow {
                 ui,
             ))
             // Chosen hops live in a grouped box below the add controls.
-            .child(term_ui::create_settings_fieldset(
+            .child(term_ui::create_fieldset(
                 i18n("Jump hosts"),
                 ui,
                 div()
@@ -1020,7 +1019,6 @@ impl MetroDialogWindow {
         let proxy_testing = self.proxy_testing;
         let proxy_test_message = self.proxy_test_message.clone();
         let invalid_proxy = wb.status_message == "Proxy host cannot be empty";
-        let active = wb.active_input;
         create_form_section()
             .child(
                 div()
@@ -1063,7 +1061,6 @@ impl MetroDialogWindow {
                                 None,
                                 proxy_port <= 1,
                                 proxy_port == u16::MAX,
-                                active == ActiveTextInput::NumberField("ns-proxy-port"),
                                 ui,
                                 |wb, delta, wcx| {
                                     wb.proxy_state.draft_proxy_port =
@@ -1180,7 +1177,6 @@ impl MetroDialogWindow {
         let serial_devices = self.serial_devices.clone();
         let serial_scan_message = self.serial_scan_message.clone();
         let serial_scanning = self.serial_scanning;
-        let active = wb.active_input;
         let draft_folder = wb.draft_state.draft_parent_folder.clone();
         let shell_probe = self.session_shell_bounds.clone();
         let term_probe = self.session_term_bounds.clone();
@@ -1246,7 +1242,7 @@ impl MetroDialogWindow {
                                     .child(create_form_label(i18n("Port"), &ui))
                                     .child(self.render_dialog_number_input(focus, "ns-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
                                         draft_port.to_string(), None, draft_port <= 1, draft_port == u16::MAX,
-                                        active == ActiveTextInput::NumberField("ns-port"), &ui,
+                                        &ui,
                                         |wb, delta, wcx| { wb.draft_state.draft_session_port = (i32::from(wb.draft_state.draft_session_port)+delta).clamp(1, i32::from(u16::MAX)) as u16; wcx.notify(); }, cx))))
                         )
                         .when(tk == TransportKind::Local, |el| el.child(create_form_hint(i18n("Leave blank to use the default shell; enter a path or choose an installed shell."), &ui))))
@@ -1271,7 +1267,7 @@ impl MetroDialogWindow {
                         .child(create_form_label(i18n("Baud rate"), &ui))
                         .child(self.render_dialog_number_input(focus, "ns-baud", 120.0, METRO_COMPACT_FORM_HEIGHT,
                             serial.baud_rate.to_string(), None, serial.baud_rate <= 1, serial.baud_rate >= 4_000_000,
-                            active == ActiveTextInput::NumberField("ns-baud"), &ui,
+                            &ui,
                             |wb, delta, wcx| { wb.draft_state.draft_serial.baud_rate = (i64::from(wb.draft_state.draft_serial.baud_rate) + i64::from(delta) * 1200).clamp(1, 4_000_000) as u32; wcx.notify(); }, cx))))
                     .when(tk == TransportKind::Serial, |el| el.child(create_form_section()
                         .child(create_form_label(i18n("Data bits"), &ui))
@@ -1381,7 +1377,7 @@ impl MetroDialogWindow {
                         .child(create_form_label(i18n("Default SSH port"), &ui))
                         .child(self.render_dialog_number_input(focus, "ns-default-ssh-port", 96.0, METRO_COMPACT_FORM_HEIGHT,
                             draft_default_ssh_port.to_string(), None, draft_default_ssh_port <= 1, draft_default_ssh_port == u16::MAX,
-                            active == ActiveTextInput::NumberField("ns-default-ssh-port"), &ui,
+                            &ui,
                             |wb, delta, wcx| { wb.draft_state.draft_default_ssh_port = (i32::from(wb.draft_state.draft_default_ssh_port) + delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
                     .when(matches!(tk, TransportKind::RawTcp | TransportKind::Telnet | TransportKind::Serial), |el| el.child(
                         create_checkbox("ns-local-echo", draft_local_echo, i18n("Local echo"), &ui)

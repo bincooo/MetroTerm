@@ -443,6 +443,10 @@ pub struct TerminalView {
     /// global tick in the application shell. Deliberately independent of the
     /// terminal cursor's own 528ms blink pump and `cursor_blink_enabled`.
     find_caret_blink: term_ui::CaretBlink,
+    /// Whether the find input (rather than the terminal grid) owns keyboard
+    /// focus inside this view. Clicking the terminal grid clears it; blurring
+    /// the whole view keeps it so refocusing restores the find field.
+    find_focused: bool,
     /// Whether the find bar currently owns window focus in an active window,
     /// maintained by focus/blur and window-activation events. The global tick
     /// only advances the find caret while this holds, so an unfocused or
@@ -728,6 +732,7 @@ impl TerminalView {
             cursor_blink_on: true,
             blink_elapsed_ms: 0,
             find_caret_blink: term_ui::CaretBlink::new(),
+            find_focused: false,
             find_caret_active: false,
             find_open: false,
             find_query: String::new(),
@@ -867,6 +872,16 @@ impl TerminalView {
         self.find_caret_blink.reset();
     }
 
+    /// Move keyboard sub-focus from the find input back to the terminal grid:
+    /// the caret and selection highlight hide and typing reaches the shell.
+    fn leave_find_input(&mut self, cx: &mut Context<Self>) {
+        if self.find_open && (self.find_focused || self.find_caret_active) {
+            self.find_focused = false;
+            self.find_caret_active = false;
+            cx.notify();
+        }
+    }
+
     /// One global-tick step for the find-bar caret; flips the phase only while
     /// the find bar is open and truly focused in an active window, so an
     /// unfocused or inactive surface never toggles or notifies. Called from
@@ -889,7 +904,11 @@ impl TerminalView {
         let cursor = self.find_cursor.min(self.find_query.len());
         let anchor = self.find_anchor.min(self.find_query.len());
         let selection = (cursor != anchor).then(|| (cursor.min(anchor), cursor.max(anchor)));
-        focus.caret_paintable(self.find_open, selection, self.find_caret_blink.visible())
+        focus.caret_paintable(
+            self.find_open && self.find_focused,
+            selection,
+            self.find_caret_blink.visible(),
+        )
     }
 
     /// The find field's selection as `(anchor, cursor)` byte offsets, clamped
@@ -997,6 +1016,8 @@ impl TerminalView {
             self.find_query = selection;
         }
         self.find_open = !self.find_open;
+        self.find_focused = self.find_open;
+        self.find_caret_active = self.find_open;
         self.find_cursor = self.find_query.len();
         self.find_anchor = self.find_cursor;
         // Opening/closing the find bar is an activity event: a freshly focused
@@ -1803,6 +1824,7 @@ impl TerminalView {
             return;
         }
         window.focus(&self.focus_handle, cx);
+        self.leave_find_input(cx);
         if let Some(handler) = &self.workspace_focus_handler {
             handler(&self.tab_id, cx);
         }
@@ -2081,7 +2103,7 @@ impl TerminalView {
         let alt = ks.modifiers.alt;
         let super_key = ks.modifiers.platform;
 
-        if self.find_open {
+        if self.find_open && self.find_focused {
             let old_query = self.find_query.clone();
             let len = self.find_query.len();
             self.find_cursor = self.find_cursor.min(len);
@@ -2099,6 +2121,8 @@ impl TerminalView {
             match name.as_str() {
                 "escape" => {
                     self.find_open = false;
+                    self.find_focused = false;
+                    self.find_caret_active = false;
                     self.session.set_search(String::new());
                 }
                 "enter" | "return" => {
@@ -2429,6 +2453,7 @@ impl TerminalView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
+                    this.leave_find_input(cx);
                     this.reset_cursor_blink();
                     this.clear_selection();
                     if let Some(gb) = this.last_gutter_bounds {
@@ -2568,7 +2593,7 @@ impl TerminalView {
             render_form_text(
                 displayed.clone(),
                 cursor + preedit_len,
-                focus.visible_selection(self.find_open, selection),
+                focus.visible_selection(self.find_open && self.find_focused, selection),
                 caret_visible,
                 to_hsla(ui.ink),
                 to_hsla(ui.caret),
@@ -2607,8 +2632,10 @@ impl TerminalView {
                     }
                     this.find_dragging = ev.click_count < 2;
                     this.ime_preedit.clear();
-                    // Click positioning and double-click select are activity:
-                    // show the caret immediately and restart its blink phase.
+                    // Clicking the find input focuses the find field and is an
+                    // activity event: show the caret immediately.
+                    this.find_focused = true;
+                    this.find_caret_active = true;
                     this.reset_find_caret();
                     cx.notify();
                 });
@@ -2790,6 +2817,8 @@ impl TerminalView {
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.find_open = false;
+                                this.find_focused = false;
+                                this.find_caret_active = false;
                                 this.session.set_search(String::new());
                                 cx.notify();
                             }))
@@ -2815,14 +2844,15 @@ impl Render for TerminalView {
         // hundreds of milliseconds; syncing here keeps each frame current.
         self.sync_latest_snapshot();
         let focus = term_ui::CaretFocus::new(&self.focus_handle, window);
-        self.find_caret_active = focus.focused && focus.window_active;
         if !self.keyboard_focus_listener_installed {
             cx.on_focus_in(&self.focus_handle, window, |this, _, _| {
                 this.session.send_focus(true);
-                // Gaining focus is an activity event: the find caret shows
-                // immediately instead of waiting for the next blink tick.
-                this.find_caret_active = true;
-                this.reset_find_caret();
+                // Regaining view focus while the find input was active is an
+                // activity event: show its caret immediately.
+                if this.find_focused && this.find_open {
+                    this.find_caret_active = true;
+                    this.reset_find_caret();
+                }
             })
             .detach();
             cx.on_blur(&self.focus_handle, window, |this, _, _| {
@@ -2831,9 +2861,18 @@ impl Render for TerminalView {
                 this.find_caret_active = false;
             })
             .detach();
-            cx.observe_window_activation(window, |this, window, _| {
-                this.find_caret_active =
-                    this.focus_handle.is_focused(window) && window.is_window_active();
+            cx.observe_window_activation(window, |this, window, cx| {
+                let active = this.find_focused
+                    && this.focus_handle.is_focused(window)
+                    && window.is_window_active();
+                let was_active = this.find_caret_active;
+                this.find_caret_active = active;
+                // Reactivation restores a visible caret immediately instead of
+                // waiting for the next global blink tick.
+                if active && !was_active && this.find_open {
+                    this.reset_find_caret();
+                    cx.notify();
+                }
             })
             .detach();
             self.keyboard_focus_listener_installed = true;
@@ -3006,6 +3045,7 @@ impl Render for TerminalView {
                                         this.reset_cursor_blink();
                                         this.session.send_paste(text);
                                         window.focus(&this.focus_handle, cx);
+                                        this.leave_find_input(cx);
                                         cx.notify();
                                     }
                                     Ok(_) => {

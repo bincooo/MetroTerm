@@ -790,7 +790,7 @@ impl Workbench {
                                             .h(px(26.0))
                                             .px(px(8.0)),
                                         ui,
-                                        self.active_input == ActiveTextInput::WindowName,
+                                        self.field_focused(focus, ActiveTextInput::WindowName),
                                     )
                                         .overflow_hidden()
                                         .flex()

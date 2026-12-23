@@ -219,7 +219,6 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let active = wb.active_input == ActiveTextInput::ProxyTestPassword;
         let field_focused = wb.field_focused(focus, ActiveTextInput::ProxyTestPassword);
         // One visibility flag serves both the session form and the global proxy dialog.
         let show = self.proxy_password_visible;
@@ -238,8 +237,8 @@ impl MetroDialogWindow {
         let caret_visible =
             wb.caret_paintable(focus, ActiveTextInput::ProxyTestPassword, raw_selection);
         let masked_cursor = masked_offset(&wb.proxy_state.proxy_test_password, cursor);
-        create_form_text_input("ns-proxy-test-password", ui, active)
-            .when(active, |el| {
+        create_form_text_input("ns-proxy-test-password", ui, field_focused)
+            .when(field_focused, |el| {
                 el.child(ime::anchor(cx.entity(), self.focus_handle.clone()))
             })
             .on_mouse_down(
@@ -273,7 +272,7 @@ impl MetroDialogWindow {
                         self.focus_handle.clone(),
                     )
                 } else {
-                    let content = if mask.is_empty() && !active && !show {
+                    let content = if mask.is_empty() && !field_focused && !show {
                         div()
                             .text_color(to_hsla(ui.placeholder))
                             .child(i18n("Temporary test password"))
@@ -327,7 +326,6 @@ impl MetroDialogWindow {
         let port = wb.proxy_state.draft_proxy_port;
         let target = wb.proxy_state.global_proxy_test_target.clone();
         let remember = wb.proxy_state.draft_proxy_remember_password;
-        let active = wb.active_input;
         let invalid = wb.status_message == "Proxy host cannot be empty";
         let validation_error =
             (!wb.status_message.is_empty() && !invalid).then(|| wb.status_message.clone());
@@ -365,7 +363,7 @@ impl MetroDialogWindow {
                     .child(section().w(px(120.0)).child(label("Port"))
                         .child(self.render_dialog_number_input(focus, "ns-proxy-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
                             port.to_string(), None, port <= 1, port == u16::MAX,
-                            active == ActiveTextInput::NumberField("ns-proxy-port"), &ui,
+                            &ui,
                             |wb, delta, wcx| { wb.proxy_state.draft_proxy_port = (i32::from(wb.proxy_state.draft_proxy_port)+delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
                 .child(div().w_full().flex().gap(px(12.0)).items_start()
                     .child(section().flex_1().child(label("User (optional)"))

@@ -431,7 +431,6 @@ pub struct TerminalView {
     last_mouse_cell: Option<(u16, u16)>,
     pressed_terminal_keys: HashMap<String, VtKeyInput>,
     keyboard_focus_listener_installed: bool,
-    pub active_for_blink: bool,
     sb_hovered: bool,
     sb_dragging: Option<(f32, usize, usize)>,
     /// Fractional rows left over from trackpad pixel deltas, so scrollback
@@ -725,7 +724,6 @@ impl TerminalView {
             last_mouse_cell: None,
             pressed_terminal_keys: HashMap::new(),
             keyboard_focus_listener_installed: false,
-            active_for_blink: true,
             sb_hovered: false,
             sb_dragging: None,
             wheel_accum: 0.0,
@@ -1486,7 +1484,6 @@ impl TerminalView {
             cursor_h: metrics.cursor_h,
             cursor_fill: to_hsla(self.theme.terminal.cursor.with_alpha(0xe8)),
             cursor_style_override,
-            active_for_blink: self.active_for_blink,
             colors: render::color::PaintColors::from_theme(&self.theme),
             term: self.session.term_handle(),
             overlays,
@@ -2983,6 +2980,9 @@ impl Render for TerminalView {
         div()
             .id(self.element_id.clone())
             .track_focus(&self.focus_handle)
+            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus_handle, cx);
+            }))
             .key_context("TerminalView")
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))

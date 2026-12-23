@@ -358,7 +358,7 @@ impl Element for TerminalElement {
         };
 
         let has_focus = self.view.read(cx).focus_handle.is_focused(window);
-        let focused = has_focus || frame.active_for_blink;
+        let focused = has_focus;
 
         // Route IME composition/commits to the terminal. `handle_input` is a
         // paint-phase API (it debug-asserts the draw phase), so it cannot live

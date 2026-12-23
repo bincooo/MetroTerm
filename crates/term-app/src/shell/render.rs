@@ -69,22 +69,8 @@ impl Render for Workbench {
         if !self.focus_handle.is_focused(window) {
             self.clear_stale_input_when_unowned(cx);
         }
-        // Keep active terminal cursor blinking smoothly whenever no modal/text input is capturing keyboard
-        let blink_allowed = self.cursor_blink
-            && self.active_input == ActiveTextInput::None
-            && !self.sender_panel.read(cx).has_active_input()
-            && self.layout.active_modal.is_none()
-            && self.ssh_prompt.is_none()
-            && self.ssh_password_prompt.is_none();
-        let active_idx = self.active_tab_idx;
-        for (idx, tab) in self.tabs.iter().enumerate() {
-            let should_blink = idx == active_idx && blink_allowed;
-            if tab.primary_view.read(cx).active_for_blink != should_blink {
-                tab.primary_view.update(cx, |v, _| {
-                    v.active_for_blink = should_blink;
-                });
-            }
-        }
+        // Terminal cursor focus is owned by the terminal view's own focus
+        // handle; no workbench-wide "pretend focused" override.
 
         let desired_opacity = if self.layout.active_modal == Some(ActiveModal::Settings) {
             self.preferences_draft.window_opacity

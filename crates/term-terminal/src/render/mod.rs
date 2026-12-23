@@ -43,8 +43,6 @@ pub struct RenderFrame {
     pub cursor_fill: Hsla,
     /// Preference override for the cursor shape; `None` follows DECSCUSR.
     pub cursor_style_override: Option<CursorStyle>,
-    /// Whether this pane is active even without window focus (blink/cursor).
-    pub active_for_blink: bool,
     pub colors: PaintColors,
     pub term: SharedTerm,
     pub overlays: Vec<RowOverlay>,

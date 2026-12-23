@@ -25,6 +25,8 @@ mod proxy_gui_test;
 #[cfg(target_os = "linux")]
 mod search_gui_test;
 #[cfg(target_os = "linux")]
+mod sender_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod sender_gui_test;
 #[cfg(unix)]
 mod serial_gui_test;

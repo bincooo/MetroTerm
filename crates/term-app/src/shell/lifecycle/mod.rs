@@ -184,6 +184,7 @@ impl Workbench {
         let tunnels_tick = tunnels_panel.clone();
         let explorer_caret_tick = explorer_panel.clone();
         let session_caret_tick = session_panel.clone();
+        let sender_caret_tick = sender_panel.clone();
         cx.spawn(async move |weak: gpui::WeakEntity<Self>, cx| {
             let mut last_session_states = Vec::new();
             loop {
@@ -317,6 +318,7 @@ impl Workbench {
                 // panel's uniform entry point (no private timers).
                 explorer_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 session_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
+                sender_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
             }
         })
         .detach();

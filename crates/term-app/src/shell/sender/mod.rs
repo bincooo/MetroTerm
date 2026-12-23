@@ -145,6 +145,21 @@ impl SenderHost for SenderHostAdapter {
 }
 
 impl Workbench {
+    /// Clear a stale Sender input field after the panel or window loses focus.
+    /// Text and selection data stay intact so refocusing restores them.
+    pub(in crate::shell) fn clear_sender_field(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.sender_panel.update(cx, |panel, pcx| {
+            let cleared = panel.clear_stale_field();
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        });
+        if cleared {
+            cx.notify();
+        }
+    }
+
     pub fn dispatch_sender(&mut self, cx: &mut Context<Self>) {
         let panel = self.sender_panel.clone();
         cx.defer(move |cx| {

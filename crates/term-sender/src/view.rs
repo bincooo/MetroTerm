@@ -21,6 +21,26 @@ use term_ui::{
     render_form_text, render_number_value, to_hsla, with_metro_tooltip,
 };
 
+/// Render-time focus facts for caret and selection painting. Captured at the
+/// top of `Render::render` so drawing never trusts stale active-field flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PanelFocus {
+    /// The panel's focus handle currently holds window focus.
+    pub focused: bool,
+    /// The window is OS-active.
+    pub window_active: bool,
+}
+
+impl PanelFocus {
+    #[must_use]
+    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
+        Self {
+            focused: handle.is_focused(window),
+            window_active: window.is_window_active(),
+        }
+    }
+}
+
 impl Panel {
     #[allow(clippy::too_many_arguments)]
     fn render_number_input(
@@ -31,14 +51,15 @@ impl Panel {
         unit_suffix: Option<&'static str>,
         at_min: bool,
         at_max: bool,
+        panel_focus: PanelFocus,
         ui: &UiTokens,
         _m: &MetroMetrics,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let focused = self.active_field == ActiveField::Number(field);
+        let field_focused = self.active_field == ActiveField::Number(field) && panel_focus.focused;
         let value_text = self.number_value_text(field);
         let (value_before, value_after, value_selected) =
-            self.number_display_parts(field, value_text, focused);
+            self.number_display_parts(field, value_text, field_focused);
         let hover_part = self
             .hovered_stepper
             .and_then(|(hovered, part)| (hovered == field).then_some(part));
@@ -46,7 +67,7 @@ impl Panel {
         let up_hovered = hover_part == Some(StepperHoverPart::Up) && !at_max;
         let dn_hovered = hover_part == Some(StepperHoverPart::Down) && !at_min;
         let dark = self.host.theme(&*cx).mode == term_theme::MetroThemeMode::Dark;
-        let colors = number_stepper_colors(ui, dark, focused, box_hovered);
+        let colors = number_stepper_colors(ui, dark, field_focused, box_hovered);
         let line_col = colors.line;
         let focus_col = colors.focus;
         let bg_col = colors.background;
@@ -57,7 +78,7 @@ impl Panel {
             ui,
             dark,
             at_max,
-            focused,
+            field_focused,
             box_hovered,
             up_hovered,
         ));
@@ -65,7 +86,7 @@ impl Panel {
             ui,
             dark,
             at_min,
-            focused,
+            field_focused,
             box_hovered,
             dn_hovered,
         ));
@@ -78,7 +99,7 @@ impl Panel {
             .entry(id_base)
             .or_default()
             .clone();
-        let cursor = if focused {
+        let cursor = if field_focused {
             self.number_draft.as_ref().map(|draft| draft.cursor)
         } else {
             None
@@ -102,8 +123,17 @@ impl Panel {
                         render_number_value(
                             value_before,
                             value_after,
-                            value_selected,
-                            focused && self.caret_on,
+                            Self::visible_selection(
+                                field_focused,
+                                panel_focus.window_active,
+                                value_selected,
+                            ),
+                            self.caret_paintable(
+                                ActiveField::Number(field),
+                                panel_focus.focused,
+                                panel_focus.window_active,
+                                value_selected,
+                            ),
                             text_col,
                             to_hsla(ui.caret),
                             to_hsla(ui.control_focus),
@@ -130,7 +160,7 @@ impl Panel {
                                 panel.active_field = ActiveField::Number(field);
                                 panel.ime_marked = None;
                                 panel.edit_dragging = ev.click_count < 2;
-                                panel.caret_on = true;
+                                panel.reset_caret();
                                 cx.notify();
                             });
                         },
@@ -142,6 +172,7 @@ impl Panel {
                                     if let Some(draft) = panel.number_draft.as_mut() {
                                         draft.cursor = pos.min(draft.text.len());
                                     }
+                                    panel.reset_caret();
                                     cx.notify();
                                 }
                             });
@@ -187,7 +218,7 @@ impl Panel {
             .left_0()
             .size_full()
         })
-        .border_color(if focused || box_hovered {
+        .border_color(if field_focused || box_hovered {
             focus_col
         } else {
             line_col
@@ -338,24 +369,30 @@ impl Panel {
         line: &str,
         start: usize,
         is_cursor_line: bool,
+        panel_focus: PanelFocus,
         ui: &UiTokens,
     ) -> gpui::Div {
+        let field_focused = self.active_field == ActiveField::Editor && panel_focus.focused;
         let (anchor, cursor) = self.editor_selection(&self.state.buffer);
         let lo = anchor.min(cursor);
         let hi = anchor.max(cursor);
         let end = start + line.len();
-        let selection =
-            (self.active_field == ActiveField::Editor && lo < hi && lo < end && hi > start)
-                .then_some((
-                    lo.saturating_sub(start).min(line.len()),
-                    hi.saturating_sub(start).min(line.len()),
-                ));
+        let full_selection = (lo < hi).then_some((lo, hi));
+        let raw_selection = (lo < hi && lo < end && hi > start).then_some((
+            lo.saturating_sub(start).min(line.len()),
+            hi.saturating_sub(start).min(line.len()),
+        ));
         let at = cursor.saturating_sub(start).min(line.len());
         render_form_text(
             line.to_string(),
             at,
-            selection,
-            is_cursor_line && lo == hi && self.caret_on,
+            Self::visible_selection(field_focused, panel_focus.window_active, raw_selection),
+            self.caret_paintable(
+                ActiveField::Editor,
+                panel_focus.focused,
+                panel_focus.window_active,
+                full_selection,
+            ) && is_cursor_line,
             to_hsla(ui.ink),
             to_hsla(ui.caret),
             to_hsla(ui.control_focus),
@@ -440,12 +477,13 @@ fn bounds_probe(
 }
 
 impl Render for Panel {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let ui = &theme.ui;
         let m = &theme.metrics;
         let mono_family = self.host.mono_font_family(&*cx);
-        let is_editor_focused = self.active_field == ActiveField::Editor;
+        let panel_focus = PanelFocus::new(&self.focus_handle, window);
+        let is_editor_focused = self.active_field == ActiveField::Editor && panel_focus.focused;
         let raw_lines: Vec<String> = self
             .state
             .buffer
@@ -614,6 +652,7 @@ impl Render for Panel {
                                 None,
                                 rep_at_min,
                                 rep_at_max,
+                                panel_focus,
                                 ui,
                                 m,
                                 cx,
@@ -639,6 +678,7 @@ impl Render for Panel {
                                 Some(interval_unit),
                                 int_at_min,
                                 int_at_max,
+                                panel_focus,
                                 ui,
                                 m,
                                 cx,
@@ -763,7 +803,7 @@ impl Render for Panel {
                                         panel.state.cursor = panel.state.buffer.len();
                                         panel.edit_anchor = panel.state.cursor;
                                         panel.ime_marked = None;
-                                        panel.caret_on = true;
+                                        panel.reset_caret();
                                         cx.notify();
                                     }))
                                     .flex()
@@ -802,6 +842,7 @@ impl Render for Panel {
                                                 &line,
                                                 line_start,
                                                 is_cur_line,
+                                                panel_focus,
                                                 ui,
                                             );
                                             let entity: Entity<Panel> = cx.entity();
@@ -837,7 +878,7 @@ impl Render for Panel {
                                                         }
                                                         panel.ime_marked = None;
                                                         panel.edit_dragging = ev.click_count < 2;
-                                                        panel.caret_on = true;
+                                                        panel.reset_caret();
                                                         cx.notify();
                                                     });
                                                 },
@@ -848,6 +889,7 @@ impl Render for Panel {
                                                                 == ActiveField::Editor
                                                         {
                                                             panel.state.cursor = line_start + pos;
+                                                            panel.reset_caret();
                                                             cx.notify();
                                                         }
                                                     });

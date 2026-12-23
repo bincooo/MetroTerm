@@ -492,6 +492,9 @@ impl Render for Panel {
         div()
             .id("sender-panel")
             .track_focus(&self.focus_handle)
+            .capture_any_mouse_down(cx.listener(|panel, _, window, cx| {
+                window.focus(&panel.focus_handle, cx);
+            }))
             .on_key_down(cx.listener(|panel, ev, window, cx| {
                 panel.on_key_down(ev, window, cx);
             }))

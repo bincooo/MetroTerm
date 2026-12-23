@@ -146,7 +146,7 @@ impl Render for Workbench {
                     }
                 }),
             )
-            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 if this.dialog_state.dialog_window.is_some()
                     || this.dialog_state.native_confirmation_open
                 {
@@ -154,6 +154,10 @@ impl Render for Workbench {
                     cx.stop_propagation();
                     return;
                 }
+                // Clicking Workbench chrome takes focus so a focused terminal
+                // or dock panel blurs; a clicked panel/terminal overrides this
+                // with its own focus during the capture phase.
+                window.focus(&this.focus_handle, cx);
                 if ev.button == MouseButton::Left {
                     // Blur any focused input on pointer-down: a clicked input
                     // reactivates itself from its own handler, while clicks on

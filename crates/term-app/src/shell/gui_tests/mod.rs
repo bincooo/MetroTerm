@@ -18,6 +18,8 @@ mod export_gui_test;
 #[cfg(target_os = "linux")]
 mod files_gui_test;
 #[cfg(target_os = "linux")]
+mod find_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod monitor_gui_test;
 #[cfg(target_os = "linux")]
 mod native_controls_gui_test;

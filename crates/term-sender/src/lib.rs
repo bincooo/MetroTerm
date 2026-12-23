@@ -499,12 +499,7 @@ impl Panel {
             return;
         };
         let quoted = quoted.trim_end_matches(' ');
-        let (anchor, cursor) = if self.active_field == ActiveField::Editor {
-            self.edit_selection(&self.state.buffer)
-        } else {
-            let end = self.state.buffer.len();
-            (end, end)
-        };
+        let (anchor, cursor) = self.editor_selection(&self.state.buffer);
         let (lo, hi) = (anchor.min(cursor), anchor.max(cursor));
         if self
             .state

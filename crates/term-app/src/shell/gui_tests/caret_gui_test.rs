@@ -59,7 +59,7 @@ fn caret_painted(
     field: ActiveTextInput,
 ) -> bool {
     let (anchor, cursor) = wb.edit_selection(field, &wb.draft_state.draft_session_name);
-    let selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
+    let selection = term_ui::selection_range(anchor, cursor);
     wb.caret_paintable(CaretFocus::new(focus, window), field, selection)
 }
 

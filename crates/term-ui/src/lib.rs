@@ -24,7 +24,7 @@ pub use button::{
     create_dialog_secondary_button, create_icon_button, create_primary_button,
     create_window_close_button,
 };
-pub use caret::{CaretBlink, CaretFocus, caret_visible, visible_selection};
+pub use caret::{CaretBlink, CaretFocus, caret_visible, selection_range, visible_selection};
 pub use design::{
     METRO_DIALOG_FOOTER_HEIGHT, METRO_DIALOG_HORIZONTAL_INSET, METRO_DIALOG_TITLE_HEIGHT,
     METRO_SEGMENTED_HEIGHT, MetroDesignColors, MetroDesignMetrics, MetroDesignTokens,

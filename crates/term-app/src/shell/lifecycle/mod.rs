@@ -105,11 +105,21 @@ impl Workbench {
     /// that owns a text input. New input-bearing panels extend this single
     /// entry point instead of every window setup site.
     pub fn observe_panel_focuses(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.observe_explorer_focus(window, cx);
-        self.observe_session_focus(window, cx);
-        self.observe_sender_focus(window, cx);
-        self.observe_files_focus(window, cx);
-        self.observe_monitor_focus(window, cx);
+        panel_host::observe_field_focus(self.explorer_panel.clone(), window, cx, |panel| {
+            panel.clear_stale_field()
+        });
+        panel_host::observe_field_focus(self.session_panel.clone(), window, cx, |panel| {
+            panel.clear_stale_field()
+        });
+        panel_host::observe_field_focus(self.sender_panel.clone(), window, cx, |panel| {
+            panel.clear_stale_field()
+        });
+        panel_host::observe_field_focus(self.files_panel.clone(), window, cx, |panel| {
+            panel.clear_stale_field()
+        });
+        panel_host::observe_field_focus(self.monitor_panel.clone(), window, cx, |panel| {
+            panel.clear_stale_field()
+        });
     }
 
     /// Close native workbench popups if their parent moves, resizes or loses OS focus.

@@ -346,7 +346,6 @@ impl Workbench {
             _ => &self.lock_state.lock_current,
         };
         let field_focused = self.field_focused(focus, field);
-        let focused = field_focused;
         let (anchor, cursor) = self.edit_selection(field, value);
         let show_path = field == ActiveTextInput::SshPassword
             && self
@@ -362,9 +361,8 @@ impl Workbench {
                 masked_offset(value, i)
             }
         };
-        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
-        let selection =
-            (anchor != cursor).then(|| (to_mask(anchor.min(cursor)), to_mask(anchor.max(cursor))));
+        let raw_selection = term_ui::selection_range(anchor, cursor);
+        let selection = raw_selection.map(|(lo, hi)| (to_mask(lo), to_mask(hi)));
         let caret_visible = self.caret_paintable(focus, field, raw_selection);
         let mask = if show_path {
             value.to_string()
@@ -385,7 +383,7 @@ impl Workbench {
             .px(px(METRO_INPUT_INSET))
             .bg(to_hsla(ui.control_bg))
             .border_1()
-            .border_color(to_hsla(if focused {
+            .border_color(to_hsla(if field_focused {
                 ui.control_focus
             } else {
                 ui.control_line
@@ -396,7 +394,7 @@ impl Workbench {
             .cursor_text()
             .text_size(term_ui::ui_text_size(12.0))
             .text_color(to_hsla(ui.ink))
-            .when(focused, |el| {
+            .when(field_focused, |el| {
                 el.child(ime::anchor(cx.entity(), self.focus_handle.clone()))
             })
             .on_mouse_down(
@@ -414,7 +412,7 @@ impl Workbench {
             .child({
                 // A private-key path prompt is not a secret, so it is shown in clear.
                 let revealed = visible && !show_path;
-                let content = if value.is_empty() && !focused {
+                let content = if value.is_empty() && !field_focused {
                     div().text_color(to_hsla(ui.placeholder)).child(hint)
                 } else if revealed {
                     render_form_text(
@@ -667,9 +665,8 @@ impl MetroDialogWindow {
             _ => &wb.lock_state.lock_confirm,
         };
         let field_focused = wb.field_focused(focus, field);
-        let focused = field_focused;
         let (anchor, cursor) = wb.edit_selection(field, value);
-        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
+        let raw_selection = term_ui::selection_range(anchor, cursor);
         let caret_visible = wb.caret_paintable(focus, field, raw_selection);
         let index = match field {
             ActiveTextInput::LockCurrent => 0,
@@ -731,9 +728,9 @@ impl MetroDialogWindow {
                 .h(px(PREFERENCES_CONTROL_HEIGHT))
                 .px(px(METRO_INPUT_INSET)),
             ui,
-            focused,
+            field_focused,
         )
-        .when(focused, |el| {
+        .when(field_focused, |el| {
             el.child(ime::anchor(cx.entity(), self.focus_handle.clone()))
         })
         .flex()

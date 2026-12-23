@@ -158,24 +158,6 @@ impl ExplorerHost for ExplorerHostAdapter {
 }
 
 impl Workbench {
-    /// Watch the Explorer panel's focus so its stale active-field flag is
-    /// cleared when the panel loses window focus or the window loses OS focus.
-    /// Text and selection data survive the blur.
-    pub(in crate::shell) fn observe_explorer_focus(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focus_handle = self.explorer_panel.read(cx).focus_handle();
-        panel_host::observe_field_focus(
-            self.explorer_panel.clone(),
-            focus_handle,
-            window,
-            cx,
-            |panel| panel.clear_stale_field(),
-        );
-    }
-
     pub(in crate::shell) fn explorer_tree<'a>(&self, cx: &'a App) -> &'a ExplorerTree {
         self.explorer_panel.read(cx).tree()
     }

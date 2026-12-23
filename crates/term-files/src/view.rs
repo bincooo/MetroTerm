@@ -982,7 +982,7 @@ impl Panel {
     ) -> AnyElement {
         let field_focused = self.active_field == field && panel_focus.focused;
         let (anchor, cursor) = self.edit_selection(&text);
-        let selection = (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)));
+        let selection = term_ui::selection_range(anchor, cursor);
         let content = render_editable_text(
             &text,
             &display,

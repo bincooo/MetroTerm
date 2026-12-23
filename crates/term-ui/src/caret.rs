@@ -134,6 +134,13 @@ pub fn visible_selection(
         .flatten()
 }
 
+/// Normalized non-empty selection range, or `None` when the selection is
+/// collapsed. Renderers and focus predicates only care about the ordered span.
+#[must_use]
+pub fn selection_range(anchor: usize, cursor: usize) -> Option<(usize, usize)> {
+    (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)))
+}
+
 #[cfg(test)]
 mod caret_tests {
     use super::*;

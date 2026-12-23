@@ -418,13 +418,9 @@ impl MetroDialogWindow {
         let value = wb.ime_text_for(field, &*cx).unwrap_or_default();
         let show = self.ssh_password_visible;
         let (anchor, cursor) = wb.edit_selection(field, &value);
-        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
-        let selection = (anchor != cursor).then(|| {
-            (
-                masked_offset(&value, anchor.min(cursor)),
-                masked_offset(&value, anchor.max(cursor)),
-            )
-        });
+        let raw_selection = term_ui::selection_range(anchor, cursor);
+        let selection =
+            raw_selection.map(|(lo, hi)| (masked_offset(&value, lo), masked_offset(&value, hi)));
         let caret_visible = wb.caret_paintable(focus, field, raw_selection);
         let masked_cursor = masked_offset(&value, cursor);
         let mask = masked_text(&value);

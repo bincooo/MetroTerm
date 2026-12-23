@@ -29,7 +29,7 @@ impl Panel {
             text.clone()
         };
         let (anchor, cursor) = self.edit_selection(&text);
-        let selection = (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)));
+        let selection = term_ui::selection_range(anchor, cursor);
         let content = render_editable_text(
             &text,
             &display,

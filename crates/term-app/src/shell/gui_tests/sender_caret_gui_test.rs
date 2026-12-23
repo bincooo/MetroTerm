@@ -1,7 +1,7 @@
 //! X11 regression: the Sender editor and number-field carets are driven by the
 //! single global 530ms tick, reset on activity and hide when the panel loses
 //! focus.
-use super::caret_support::{CaretPhaseState, click, key, run_panel_caret_phases};
+use super::caret_support::{CaretPhaseState, click_blur_target, key, run_panel_caret_phases};
 use super::*;
 use term_sender::{ActiveField, NumberField};
 
@@ -14,7 +14,7 @@ fn caret_painted(wb: &Workbench, cx: &App, window: &Window, field: ActiveField) 
         ActiveField::Editor => {
             let text = panel.state().buffer.clone();
             let (anchor, cursor) = panel.edit_selection(&text);
-            (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)))
+            term_ui::selection_range(anchor, cursor)
         }
         ActiveField::Number(number) => panel.number_selection(number),
         ActiveField::None => None,
@@ -129,7 +129,7 @@ fn sender_editor_caret_blinks_resets_on_activity_and_hides_on_blur() {
             6 => {
                 // Clicking another control blurs the panel and clears
                 // its stale active field.
-                click(window, cx, point(px(40.0), px(385.0)));
+                click_blur_target(window, cx);
                 state.phase = 7;
                 Ok(false)
             }
@@ -266,7 +266,7 @@ fn sender_number_caret_blinks_resets_on_activity_and_hides_on_blur() {
                 6 => {
                     // Clicking another control blurs the panel and clears
                     // its stale active field.
-                    click(window, cx, point(px(40.0), px(385.0)));
+                    click_blur_target(window, cx);
                     state.phase = 7;
                     Ok(false)
                 }

@@ -172,24 +172,6 @@ impl SessionHost for SessionHostAdapter {
 // These labels are application-owned; user-provided names are interpolated only
 // after translating the surrounding template and are never passed to the catalog.
 impl Workbench {
-    /// Watch the Session panel's focus so its stale filter-focus flag is
-    /// cleared when the panel loses window focus or the window loses OS
-    /// focus. Text and selection data survive the blur.
-    pub(in crate::shell) fn observe_session_focus(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focus_handle = self.session_panel.read(cx).focus_handle();
-        panel_host::observe_field_focus(
-            self.session_panel.clone(),
-            focus_handle,
-            window,
-            cx,
-            |panel| panel.clear_stale_field(),
-        );
-    }
-
     pub(in crate::shell) fn panel_label(&self, view: DockPanelView) -> &'static str {
         self.panel_registry.label(view)
     }

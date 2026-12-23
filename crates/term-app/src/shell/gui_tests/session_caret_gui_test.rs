@@ -1,6 +1,6 @@
 //! X11 regression: the Session filter caret is driven by the single global
 //! 530ms tick, resets on activity and hides when the panel loses focus.
-use super::caret_support::{CaretPhaseState, click, key, run_panel_caret_phases};
+use super::caret_support::{CaretPhaseState, click_blur_target, key, run_panel_caret_phases};
 use super::*;
 
 /// The filter caret is painted only while the filter is active, the panel
@@ -10,7 +10,7 @@ fn caret_painted(wb: &Workbench, cx: &App, window: &Window) -> bool {
     let panel = wb.session_panel.read(cx);
     let text = panel.state().filter.clone();
     let (anchor, cursor) = panel.edit_selection(&text);
-    let selection = (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)));
+    let selection = term_ui::selection_range(anchor, cursor);
     panel.caret_paintable(CaretFocus::new(&panel.focus_handle(), window), selection)
 }
 
@@ -87,7 +87,7 @@ fn session_filter_caret_blinks_resets_on_activity_and_hides_on_blur() {
             4 => {
                 // Clicking another control blurs the panel; the stale
                 // filter focus is cleared and no caret is painted.
-                click(window, cx, point(px(40.0), px(385.0)));
+                click_blur_target(window, cx);
                 state.phase = 5;
                 Ok(false)
             }

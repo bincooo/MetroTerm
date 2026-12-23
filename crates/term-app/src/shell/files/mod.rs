@@ -339,22 +339,4 @@ impl Workbench {
             )
         })
     }
-
-    /// Watch the Files panel's focus so its stale active-field flag is cleared
-    /// when the panel loses window focus or the window loses OS focus. Text and
-    /// selection data survive the blur.
-    pub(in crate::shell) fn observe_files_focus(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focus_handle = self.files_panel.read(cx).focus_handle();
-        panel_host::observe_field_focus(
-            self.files_panel.clone(),
-            focus_handle,
-            window,
-            cx,
-            |panel| panel.clear_stale_field(),
-        );
-    }
 }

@@ -64,6 +64,11 @@ pub(crate) fn click(window: &mut Window, cx: &mut App, position: gpui::Point<gpu
     );
 }
 
+/// Click the probe's blur target below the panel to move focus out of it.
+pub(crate) fn click_blur_target(window: &mut Window, cx: &mut App) {
+    click(window, cx, point(px(40.0), px(385.0)));
+}
+
 pub(crate) fn key(window: &mut Window, cx: &mut App, name: &'static str) {
     let text = (name.len() == 1).then_some(name);
     key_text(window, cx, name, text);

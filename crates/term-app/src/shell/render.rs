@@ -21,7 +21,6 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focus = CaretFocus::new(&self.focus_handle, window);
         self.update_agent_viewed(window.is_window_active(), window.is_visible(), cx);
         if cfg!(target_os = "linux") && self.requested_decorations != Some(self.native_titlebar) {
             self.requested_decorations = Some(self.native_titlebar);
@@ -45,6 +44,7 @@ impl Render for Workbench {
             }
         }
         if let Some(view) = self.lock_state.lock_view {
+            let focus = CaretFocus::new(&self.focus_handle, window);
             return self
                 .render_lock_window(view, window, focus, cx)
                 .into_any_element();
@@ -57,7 +57,6 @@ impl Render for Workbench {
         // focus so its field paints a caret and receives typing; otherwise the
         // stale-input cleanup below would drop it on the next frame.
         if self.ssh_password_prompt.is_some()
-            && self.lock_state.lock_view.is_none()
             && self.layout.active_modal.is_none()
             && self.dialog_state.dialog_window.is_none()
             && !self.focus_handle.is_focused(window)
@@ -124,14 +123,6 @@ impl Render for Workbench {
             .font_family(Self::ui_font_family(window))
             .text_color(to_hsla(ui.ink))
             .text_size(px(m.ui_font_size))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.clear_stale_input(cx) {
-                        cx.notify();
-                    }
-                }),
-            )
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 if this.dialog_state.dialog_window.is_some()
                     || this.dialog_state.native_confirmation_open

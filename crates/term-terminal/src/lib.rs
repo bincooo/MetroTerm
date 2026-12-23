@@ -870,12 +870,25 @@ impl TerminalView {
         self.find_caret_blink.reset();
     }
 
+    /// Clear find-input sub-focus; returns whether it was set.
+    fn clear_find_focus(&mut self) -> bool {
+        let had_focus = self.find_focused || self.find_caret_active;
+        self.find_focused = false;
+        self.find_caret_active = false;
+        had_focus
+    }
+
+    /// Close the find bar and drop its search highlight.
+    fn close_find_bar(&mut self) {
+        self.find_open = false;
+        self.clear_find_focus();
+        self.session.set_search(String::new());
+    }
+
     /// Move keyboard sub-focus from the find input back to the terminal grid:
     /// the caret and selection highlight hide and typing reaches the shell.
     fn leave_find_input(&mut self, cx: &mut Context<Self>) {
-        if self.find_open && (self.find_focused || self.find_caret_active) {
-            self.find_focused = false;
-            self.find_caret_active = false;
+        if self.find_open && self.clear_find_focus() {
             cx.notify();
         }
     }
@@ -899,9 +912,8 @@ impl TerminalView {
     #[doc(hidden)]
     #[must_use]
     pub fn find_caret_paintable(&self, focus: term_ui::CaretFocus) -> bool {
-        let cursor = self.find_cursor.min(self.find_query.len());
-        let anchor = self.find_anchor.min(self.find_query.len());
-        let selection = (cursor != anchor).then(|| (cursor.min(anchor), cursor.max(anchor)));
+        let (anchor, cursor) = self.find_selection();
+        let selection = term_ui::selection_range(anchor, cursor);
         focus.caret_paintable(
             self.find_open && self.find_focused,
             selection,
@@ -2116,12 +2128,7 @@ impl TerminalView {
             let command = ctrl || super_key;
             let name = ks.key.to_ascii_lowercase();
             match name.as_str() {
-                "escape" => {
-                    self.find_open = false;
-                    self.find_focused = false;
-                    self.find_caret_active = false;
-                    self.session.set_search(String::new());
-                }
+                "escape" => self.close_find_bar(),
                 "enter" | "return" => {
                     if self.snapshot.search.query.as_ref() == self.find_query
                         && !self.snapshot.search.pending
@@ -2573,8 +2580,7 @@ impl TerminalView {
         } else {
             format!("{}{}", self.find_query, self.ime_preedit)
         };
-        let cursor = self.find_cursor.min(self.find_query.len());
-        let anchor = self.find_anchor.min(self.find_query.len());
+        let (anchor, cursor) = self.find_selection();
         let preedit_len = self.ime_preedit.len();
         let displayed = format!(
             "{}{}{}",
@@ -2586,7 +2592,7 @@ impl TerminalView {
         let visible_content = if displayed.is_empty() {
             div().child(query_display)
         } else {
-            let selection = (cursor != anchor).then(|| (cursor.min(anchor), cursor.max(anchor)));
+            let selection = term_ui::selection_range(anchor, cursor);
             render_form_text(
                 displayed.clone(),
                 cursor + preedit_len,
@@ -2813,10 +2819,7 @@ impl TerminalView {
                             .active(|s| s.bg(to_hsla(ui.active)))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.find_open = false;
-                                this.find_focused = false;
-                                this.find_caret_active = false;
-                                this.session.set_search(String::new());
+                                this.close_find_bar();
                                 cx.notify();
                             }))
                             .child(create_icon(IconName::Close, 14.0, to_hsla(ui.muted))),

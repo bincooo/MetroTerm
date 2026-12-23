@@ -227,13 +227,13 @@ impl MetroDialogWindow {
             ActiveTextInput::ProxyTestPassword,
             &wb.proxy_state.proxy_test_password,
         );
-        let masked_selection = (anchor != cursor).then(|| {
+        let raw_selection = term_ui::selection_range(anchor, cursor);
+        let masked_selection = raw_selection.map(|(lo, hi)| {
             (
-                masked_offset(&wb.proxy_state.proxy_test_password, anchor.min(cursor)),
-                masked_offset(&wb.proxy_state.proxy_test_password, anchor.max(cursor)),
+                masked_offset(&wb.proxy_state.proxy_test_password, lo),
+                masked_offset(&wb.proxy_state.proxy_test_password, hi),
             )
         });
-        let raw_selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
         let caret_visible =
             wb.caret_paintable(focus, ActiveTextInput::ProxyTestPassword, raw_selection);
         let masked_cursor = masked_offset(&wb.proxy_state.proxy_test_password, cursor);

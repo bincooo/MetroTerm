@@ -192,6 +192,7 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(530))
                     .await;
+                let mut find_caret_views = Vec::new();
                 let alive = weak
                     .update(cx, |this, cx| {
                         this.persist_workspaces(cx);
@@ -293,6 +294,14 @@ impl Workbench {
                             this.input_caret.tick();
                             changed = true;
                         }
+                        // Current-workspace terminal views receive the same
+                        // single tick outside the lease (their find-bar carets
+                        // are the only caret state they own).
+                        find_caret_views = this
+                            .tabs
+                            .iter()
+                            .map(|tab| tab.primary_view.clone())
+                            .collect();
                         if changed {
                             cx.notify();
                         }
@@ -322,6 +331,11 @@ impl Workbench {
                 sender_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 files_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 monitor_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
+                // Terminal find-bar carets flip on the same single tick too;
+                // each view only toggles while its find bar is open.
+                for view in find_caret_views {
+                    view.update(cx, |view, vcx| view.tick_caret(vcx));
+                }
             }
         })
         .detach();

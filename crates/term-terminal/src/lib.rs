@@ -439,6 +439,10 @@ pub struct TerminalView {
     wheel_accum: f32,
     cursor_blink_on: bool,
     blink_elapsed_ms: u32,
+    /// Shared caret blink phase for the find bar, advanced by the single 530ms
+    /// global tick in the application shell. Deliberately independent of the
+    /// terminal cursor's own 528ms blink pump and `cursor_blink_enabled`.
+    find_caret_blink: term_ui::CaretBlink,
     pub find_open: bool,
     pub find_query: String,
     find_cursor: usize,
@@ -597,7 +601,10 @@ impl TerminalView {
                         // `render` also applies frames; whichever path runs first
                         // wins and the other becomes a cheap revision compare.
                         let mut should_notify = this.sync_latest_snapshot();
-                        if !should_notify && (this.snapshot.cursor.visible || this.find_open) {
+                        // The find bar no longer rides this pump: its caret is
+                        // driven by the single 530ms global tick, so only the
+                        // terminal cursor blinks here.
+                        if !should_notify && this.snapshot.cursor.visible {
                             this.blink_elapsed_ms = this.blink_elapsed_ms.saturating_add(16);
                             if this.blink_elapsed_ms >= CURSOR_BLINK_PERIOD_MS {
                                 this.blink_elapsed_ms = 0;
@@ -715,6 +722,7 @@ impl TerminalView {
             wheel_accum: 0.0,
             cursor_blink_on: true,
             blink_elapsed_ms: 0,
+            find_caret_blink: term_ui::CaretBlink::new(),
             find_open: false,
             find_query: String::new(),
             find_cursor: 0,
@@ -845,6 +853,69 @@ impl TerminalView {
         self.blink_elapsed_ms = 0;
     }
 
+    /// An activity event on the find bar (focus, typing, navigation, paste,
+    /// IME edit, click positioning, drag-select, programmatic rewrite): show
+    /// the find caret and restart its blink phase. Does not touch the terminal
+    /// cursor, whose blink is driven by its own 528ms pump.
+    fn reset_find_caret(&mut self) {
+        self.find_caret_blink.reset();
+    }
+
+    /// One global-tick step for the find-bar caret; flips the phase only while
+    /// the find bar is open, so a closed find bar never toggles. Called from
+    /// the single 530ms tick in the application shell, never from a private
+    /// timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.find_open {
+            self.find_caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the find-bar caret should be painted: the find bar is open and
+    /// focused, the window is OS-active, the selection is collapsed and the
+    /// blink phase is visible. Render-time focus facts are the source of
+    /// truth, and the terminal cursor's blink state is irrelevant here.
+    #[must_use]
+    pub fn find_caret_paintable(&self, focused: bool, window_active: bool) -> bool {
+        let cursor = self.find_cursor.min(self.find_query.len());
+        let anchor = self.find_anchor.min(self.find_query.len());
+        let selection = (cursor != anchor).then(|| (cursor.min(anchor), cursor.max(anchor)));
+        term_ui::caret_visible(
+            self.find_open && focused,
+            window_active,
+            selection,
+            self.find_caret_blink.visible(),
+        )
+    }
+
+    /// The find field's selection as `(anchor, cursor)` byte offsets, clamped
+    /// to the query. The data is always kept, blurred or not.
+    #[must_use]
+    pub fn find_selection(&self) -> (usize, usize) {
+        let len = self.find_query.len();
+        (self.find_anchor.min(len), self.find_cursor.min(len))
+    }
+
+    /// Find-bar selection highlight shows only while it is focused in an
+    /// active window; the anchor/cursor data itself always survives blur.
+    #[must_use]
+    pub fn visible_find_selection(
+        focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        (focused && window_active).then_some(selection).flatten()
+    }
+
+    /// Whether the terminal cursor itself is painted this frame: visible in
+    /// the VT snapshot and either the 528ms cursor phase is on or blinking is
+    /// disabled. Independent of the find-bar caret.
+    #[must_use]
+    pub fn terminal_cursor_paintable(&self) -> bool {
+        self.snapshot.cursor.visible && (self.cursor_blink_on || !self.cursor_blink_enabled)
+    }
+
     fn last_written_row(snapshot: &TerminalSnapshot) -> Option<usize> {
         snapshot.last_written_viewport_row()
     }
@@ -934,6 +1005,9 @@ impl TerminalView {
         self.find_open = !self.find_open;
         self.find_cursor = self.find_query.len();
         self.find_anchor = self.find_cursor;
+        // Opening/closing the find bar is an activity event: a freshly focused
+        // find bar shows its caret immediately.
+        self.reset_find_caret();
         self.session.set_search(if self.find_open {
             self.find_query.clone()
         } else {
@@ -951,6 +1025,7 @@ impl TerminalView {
         self.find_query.replace_range(lo..hi, &text[..end]);
         self.find_cursor = lo + end;
         self.find_anchor = self.find_cursor;
+        self.reset_find_caret();
     }
 
     fn report_selection_capture_failure(&self, cx: &mut Context<Self>) {
@@ -1406,8 +1481,7 @@ impl TerminalView {
             under: gpui::Rgba::from(to_hsla(self.theme.terminal.background)),
             must_block: self.last_cell_metrics.is_none(),
             marked_text: self.marked_text.clone(),
-            cursor_visible: self.snapshot.cursor.visible
-                && (self.cursor_blink_on || !self.cursor_blink_enabled),
+            cursor_visible: self.terminal_cursor_paintable(),
             focused: false,
             render_bold: self.render_bold,
             background_alpha: self.background_alpha,
@@ -2126,6 +2200,9 @@ impl TerminalView {
             if self.find_open && self.find_query != old_query {
                 self.session.set_search(self.find_query.clone());
             }
+            // Find-field activity (typing, delete, navigation, paste) surfaces
+            // the find caret again. The terminal cursor keeps its own reset.
+            self.reset_find_caret();
             self.reset_cursor_blink();
             cx.stop_propagation();
             cx.notify();
@@ -2452,7 +2529,12 @@ impl TerminalView {
         }
     }
 
-    fn render_find_bar(&self, focused: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_find_bar(
+        &self,
+        focused: bool,
+        window_active: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let ui = &self.theme.ui;
         let hit_label = if self.find_query.is_empty() {
             String::new()
@@ -2485,14 +2567,16 @@ impl TerminalView {
             self.ime_preedit,
             &self.find_query[cursor..]
         );
+        let caret_visible = self.find_caret_paintable(focused, window_active);
         let visible_content = if displayed.is_empty() {
             div().child(query_display)
         } else {
+            let selection = (cursor != anchor).then(|| (cursor.min(anchor), cursor.max(anchor)));
             render_form_text(
                 displayed.clone(),
                 cursor + preedit_len,
-                (cursor != anchor).then_some((cursor.min(anchor), cursor.max(anchor))),
-                focused && self.cursor_blink_on,
+                Self::visible_find_selection(focused, window_active, selection),
+                caret_visible,
                 to_hsla(ui.ink),
                 to_hsla(ui.caret),
                 to_hsla(ui.control_focus),
@@ -2530,6 +2614,9 @@ impl TerminalView {
                     }
                     this.find_dragging = ev.click_count < 2;
                     this.ime_preedit.clear();
+                    // Click positioning and double-click select are activity:
+                    // show the caret immediately and restart its blink phase.
+                    this.reset_find_caret();
                     cx.notify();
                 });
             },
@@ -2537,6 +2624,7 @@ impl TerminalView {
                 drag_entity.update(cx, |this, cx| {
                     if this.find_dragging {
                         this.find_cursor = to_query_index(pos).min(this.find_query.len());
+                        this.reset_find_caret();
                         cx.notify();
                     }
                 });
@@ -2592,7 +2680,9 @@ impl TerminalView {
                         })
                         .child(input)
                         .when(
-                            focused && self.find_query.is_empty() && self.ime_preedit.is_empty(),
+                            caret_visible
+                                && self.find_query.is_empty()
+                                && self.ime_preedit.is_empty(),
                             |el| {
                                 el.child(
                                     div()
@@ -2601,11 +2691,7 @@ impl TerminalView {
                                         .top(px(5.0))
                                         .w(px(FORM_CARET_WIDTH))
                                         .h(px(FORM_CARET_HEIGHT))
-                                        .bg(if self.cursor_blink_on {
-                                            to_hsla(ui.caret)
-                                        } else {
-                                            gpui::transparent_black()
-                                        }),
+                                        .bg(to_hsla(ui.caret)),
                                 )
                             },
                         )
@@ -2737,6 +2823,9 @@ impl Render for TerminalView {
         if !self.keyboard_focus_listener_installed {
             cx.on_focus_in(&self.focus_handle, window, |this, _, _| {
                 this.session.send_focus(true);
+                // Gaining focus is an activity event: the find caret shows
+                // immediately instead of waiting for the next blink tick.
+                this.reset_find_caret();
             })
             .detach();
             cx.on_blur(&self.focus_handle, window, |this, _, _| {
@@ -3011,7 +3100,11 @@ impl Render for TerminalView {
                     ),
             )
             .when(self.find_open, |el| {
-                el.child(self.render_find_bar(self.focus_handle.is_focused(window), cx))
+                el.child(self.render_find_bar(
+                    self.focus_handle.is_focused(window),
+                    window.is_window_active(),
+                    cx,
+                ))
             })
     }
 }

@@ -19,8 +19,32 @@ fn monitor_stat_text(ui: &UiTokens, text: String) -> gpui::Div {
         .child(text)
 }
 
+/// Render-time focus facts for caret and selection painting. Captured at the
+/// top of `Render::render` so drawing never trusts stale search-focus flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PanelFocus {
+    /// The panel's focus handle currently holds window focus.
+    pub focused: bool,
+    /// The window is OS-active.
+    pub window_active: bool,
+}
+
+impl PanelFocus {
+    #[must_use]
+    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
+        Self {
+            focused: handle.is_focused(window),
+            window_active: window.is_window_active(),
+        }
+    }
+}
+
 impl Panel {
-    pub fn render_monitor_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_monitor_tab(
+        &self,
+        panel_focus: PanelFocus,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let ui = &theme.ui;
         let source = self.host.source(&*cx);
@@ -527,7 +551,13 @@ impl Panel {
                                             )
                                     })),
                             )
-                            .child(self.render_monitor_processes(ui, snap, remote, cx)),
+                            .child(self.render_monitor_processes(
+                                ui,
+                                snap,
+                                remote,
+                                panel_focus,
+                                cx,
+                            )),
                     )
                     .child(self.render_scrollbar(ui, cx)),
             )
@@ -591,6 +621,7 @@ impl Panel {
         ui: &UiTokens,
         snap: &crate::domain::MonitorSnapshot,
         remote: bool,
+        panel_focus: PanelFocus,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let query = self.state.query.trim().to_lowercase();
@@ -656,22 +687,20 @@ impl Panel {
                                             cx.listener(|this, _, window, cx| {
                                                 this.state.search_open = !this.state.search_open;
                                                 if this.state.search_open {
-                                                    this.search_focused = true;
-                                                    this.edit_cursor = this.state.query.len();
-                                                    this.edit_anchor = this.edit_cursor;
+                                                    this.activate_search(cx);
                                                     window.focus(&this.focus_handle, cx);
                                                 } else {
                                                     this.state.query.clear();
                                                     this.search_focused = false;
+                                                    cx.notify();
                                                 }
-                                                cx.notify();
                                             }),
                                         ),
                                     ),
                             ),
                     )
                     .when(self.state.search_open, |el| {
-                        el.child(self.render_search_field(ui, cx))
+                        el.child(self.render_search_field(ui, panel_focus, cx))
                     }),
             )
             .child(self.monitor_process_header(ui, cx))

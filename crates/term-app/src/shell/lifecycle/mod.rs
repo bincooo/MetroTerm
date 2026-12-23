@@ -185,6 +185,7 @@ impl Workbench {
         let explorer_caret_tick = explorer_panel.clone();
         let session_caret_tick = session_panel.clone();
         let sender_caret_tick = sender_panel.clone();
+        let monitor_caret_tick = monitor_panel.clone();
         cx.spawn(async move |weak: gpui::WeakEntity<Self>, cx| {
             let mut last_session_states = Vec::new();
             loop {
@@ -320,6 +321,7 @@ impl Workbench {
                 session_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 sender_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 files_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
+                monitor_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
             }
         })
         .detach();

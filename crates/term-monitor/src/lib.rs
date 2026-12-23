@@ -21,6 +21,7 @@ pub use domain::{
 pub use remote::RemoteMonitorState;
 pub use state::State;
 pub use term_core::monitor::RemoteProcessAction;
+pub use view::PanelFocus;
 pub use view_widgets::context_menu_rows;
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
@@ -106,7 +107,8 @@ pub struct Panel {
     pub(crate) edit_cursor: usize,
     pub(crate) ime_marked: Option<Range<usize>>,
     pub(crate) edit_dragging: bool,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) text_viewport: std::cell::RefCell<term_ui::TextViewport>,
 }
 
@@ -123,7 +125,7 @@ impl Panel {
             edit_cursor: 0,
             ime_marked: None,
             edit_dragging: false,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             text_viewport: std::cell::RefCell::new(term_ui::TextViewport::default()),
         }
     }
@@ -194,6 +196,81 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
+        self.caret_blink.reset();
+    }
+
+    #[must_use]
+    pub fn search_focused(&self) -> bool {
+        self.search_focused
+    }
+
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while the search field
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.search_focused {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the search caret should be painted: search field focused, active
+    /// window, collapsed selection and a visible blink phase. Render-time
+    /// focus facts are the source of truth, so a stale `search_focused` flag
+    /// can never keep a caret on screen.
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        term_ui::caret_visible(
+            self.search_focused && focused,
+            window_active,
+            selection,
+            self.caret_blink.visible(),
+        )
+    }
+
+    /// Selection highlight shows only while the field is focused in an active
+    /// window; the anchor/cursor data itself is always kept.
+    #[must_use]
+    pub fn visible_selection(
+        field_focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        (field_focused && window_active)
+            .then_some(selection)
+            .flatten()
+    }
+
+    /// Drop stale search focus after the panel loses focus. Query text and
+    /// selection data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if !self.search_focused {
+            return false;
+        }
+        self.search_focused = false;
+        true
+    }
+
+    /// Open the search field, focus it and place the caret at the end.
+    pub fn activate_search(&mut self, cx: &mut Context<Self>) {
+        self.state.search_open = true;
+        self.search_focused = true;
+        self.edit_cursor = self.state.query.len();
+        self.edit_anchor = self.edit_cursor;
+        self.ime_marked = None;
+        self.reset_caret();
+        cx.notify();
     }
 
     pub fn on_activated(&mut self, cx: &mut Context<Self>) {
@@ -441,5 +518,16 @@ mod tests {
                 MonitorProcessAction::CopyCommand,
             ]
         );
+    }
+
+    #[test]
+    fn selection_highlight_follows_focus_and_window_activity() {
+        assert_eq!(
+            Panel::visible_selection(true, true, Some((0, 2))),
+            Some((0, 2))
+        );
+        assert_eq!(Panel::visible_selection(false, true, Some((0, 2))), None);
+        assert_eq!(Panel::visible_selection(true, false, Some((0, 2))), None);
+        assert_eq!(Panel::visible_selection(true, true, None), None);
     }
 }

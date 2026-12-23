@@ -126,6 +126,37 @@ impl MonitorHost for MonitorHostAdapter {
 }
 
 impl Workbench {
+    /// Watch the Monitor panel's focus so its stale search-focus flag is
+    /// cleared when the panel loses window focus or the window loses OS
+    /// focus. Query text and selection data survive the blur.
+    pub fn observe_monitor_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_handle = self.monitor_panel.read(cx).focus_handle();
+        cx.on_blur(&focus_handle, window, |this, _window, cx| {
+            this.clear_monitor_field(cx);
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.clear_monitor_field(cx);
+            }
+        })
+        .detach();
+    }
+
+    /// Clear a stale Monitor search focus flag, notifying the panel and shell.
+    fn clear_monitor_field(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.monitor_panel.update(cx, |panel, pcx| {
+            let cleared = panel.clear_stale_field();
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        });
+        if cleared {
+            cx.notify();
+        }
+    }
+
     pub(in crate::shell) fn monitor_activated(&mut self, cx: &mut Context<Self>) {
         let panel = self.monitor_panel.clone();
         cx.defer(move |cx| {

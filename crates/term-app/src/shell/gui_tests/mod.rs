@@ -20,6 +20,8 @@ mod files_caret_gui_test;
 #[cfg(target_os = "linux")]
 mod files_gui_test;
 #[cfg(target_os = "linux")]
+mod monitor_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod monitor_gui_test;
 #[cfg(target_os = "linux")]
 mod native_controls_gui_test;

@@ -188,7 +188,8 @@ pub struct Panel {
     pub(crate) edit_dragging: bool,
     pub(crate) ime_marked: Option<Range<usize>>,
     pub(crate) ime_field: ActiveField,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) number_draft: Option<NumberDraft>,
     pub(crate) hovered_stepper: Option<(NumberField, StepperHoverPart)>,
     pub(crate) text_viewports: RefCell<HashMap<&'static str, term_ui::TextViewport>>,
@@ -207,7 +208,7 @@ impl Panel {
             edit_dragging: false,
             ime_marked: None,
             ime_field: ActiveField::None,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             number_draft: None,
             hovered_stepper: None,
             text_viewports: RefCell::new(HashMap::new()),
@@ -243,12 +244,76 @@ impl Panel {
         self.active_field != ActiveField::None
     }
 
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while an input field
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.active_field != ActiveField::None {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the caret of `field` should be painted: focused field, active
+    /// window, collapsed selection and a visible blink phase. Render-time
+    /// focus facts are the source of truth, so stale active-field flags can
+    /// never keep a caret on screen.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        field: ActiveField,
+        focus: term_ui::CaretFocus,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        focus.caret_paintable(
+            self.active_field == field,
+            selection,
+            self.caret_blink.visible(),
+        )
+    }
+
+    /// Drop stale input focus after the panel loses focus. Text and selection
+    /// data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if self.active_field == ActiveField::None {
+            return false;
+        }
+        self.active_field = ActiveField::None;
+        true
+    }
+
+    /// Stored editor selection, independent of the active field.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn edit_selection(&self, text: &str) -> (usize, usize) {
+        term_ui::clamp_selection(text, self.edit_anchor, self.state.cursor)
+    }
+
+    /// Non-empty selection of the number draft for `field`, if any.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn number_selection(&self, field: NumberField) -> Option<(usize, usize)> {
+        let draft = self
+            .number_draft
+            .as_ref()
+            .filter(|draft| draft.field == field)?;
+        let range = draft.selection();
+        (range.start != range.end).then_some((range.start, range.end))
+    }
+
     pub fn activate_editor(&mut self, cx: &mut Context<Self>) {
         self.commit_number_edit(cx);
         self.active_field = ActiveField::Editor;
         self.edit_anchor = self.state.cursor.min(self.state.buffer.len());
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 
@@ -263,6 +328,7 @@ impl Panel {
         };
         self.edit_anchor = clamp(anchor);
         self.state.cursor = clamp(cursor);
+        self.reset_caret();
     }
 
     #[must_use]
@@ -300,7 +366,7 @@ impl Panel {
         self.ime_field = ActiveField::None;
         self.number_draft = None;
         self.hovered_stepper = None;
-        self.caret_on = true;
+        self.reset_caret();
     }
 
     /// Stop the active run and report the cancellation.
@@ -433,7 +499,12 @@ impl Panel {
             return;
         };
         let quoted = quoted.trim_end_matches(' ');
-        let (anchor, cursor) = self.editor_selection(&self.state.buffer);
+        let (anchor, cursor) = if self.active_field == ActiveField::Editor {
+            self.edit_selection(&self.state.buffer)
+        } else {
+            let end = self.state.buffer.len();
+            (end, end)
+        };
         let (lo, hi) = (anchor.min(cursor), anchor.max(cursor));
         if self
             .state
@@ -455,7 +526,7 @@ impl Panel {
         self.edit_anchor = self.state.cursor;
         self.active_field = ActiveField::Editor;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -479,6 +550,7 @@ impl Panel {
         self.state.append_line(text);
         self.state.cursor = self.state.buffer.len();
         self.edit_anchor = self.state.cursor;
+        self.reset_caret();
         cx.notify();
         true
     }
@@ -508,7 +580,8 @@ impl Panel {
         cx.notify();
     }
 
-    pub(crate) fn start_number_edit(&mut self, field: NumberField, cx: &mut Context<Self>) {
+    #[doc(hidden)]
+    pub fn start_number_edit(&mut self, field: NumberField, cx: &mut Context<Self>) {
         if self
             .number_draft
             .as_ref()
@@ -522,7 +595,7 @@ impl Panel {
             self.number_draft = Some(NumberDraft::new(field, text));
         }
         self.active_field = ActiveField::Number(field);
-        self.caret_on = true;
+        self.reset_caret();
     }
 
     pub(crate) fn number_value_text(&self, field: NumberField) -> String {

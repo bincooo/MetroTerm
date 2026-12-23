@@ -3,6 +3,7 @@ use gpui::{Hsla, rgba};
 use term_theme::ColorRgba;
 
 pub mod button;
+pub mod caret;
 pub mod design;
 pub mod dialog;
 pub mod form;
@@ -14,6 +15,8 @@ pub mod panel;
 pub mod scrollbar;
 pub mod select_scroll;
 pub mod status;
+// Keep the original order (table before tab); rustfmt sorts alphabetically.
+#[rustfmt::skip]
 pub mod table;
 pub mod tab;
 pub(crate) mod text_edit;
@@ -23,6 +26,7 @@ pub use button::{
     create_dialog_secondary_button, create_icon_button, create_primary_button,
     create_window_close_button,
 };
+pub use caret::{CaretBlink, CaretFocus, caret_visible, visible_selection};
 pub use design::{
     METRO_DIALOG_FOOTER_HEIGHT, METRO_DIALOG_HORIZONTAL_INSET, METRO_DIALOG_TITLE_HEIGHT,
     METRO_SEGMENTED_HEIGHT, MetroDesignColors, MetroDesignMetrics, MetroDesignTokens,
@@ -69,6 +73,8 @@ pub use panel::{
 pub use scrollbar::{ScrollbarGeometry, create_panel_scrollbar, create_scrollbar_geometry};
 pub use select_scroll::{SelectScrollState, create_select_scroll_area};
 pub use status::{create_meter, create_status_shortcut_badge, create_status_workspace_width_limit};
+// Keep the original order (table before tab); rustfmt sorts alphabetically.
+#[rustfmt::skip]
 pub use table::{
     MetroTableColumn, create_table_cell, create_table_header, create_table_header_cell,
     create_table_resizer, create_table_row,

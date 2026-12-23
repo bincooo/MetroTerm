@@ -9,7 +9,7 @@ struct InputProbe {
     masked: bool,
 }
 impl Render for InputProbe {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wb = self.workbench.read(cx);
         let field = if self.masked {
             ActiveTextInput::LockPassword
@@ -35,7 +35,7 @@ impl Render for InputProbe {
                 to_hsla(wb.theme.ui.control_focus),
             )
         } else {
-            wb.edit_value_view(field, text, text)
+            wb.edit_value_view(CaretFocus::new(&self.focus, window), field, text, text)
         };
         let input = if self.masked {
             wb.interactive_masked_value(

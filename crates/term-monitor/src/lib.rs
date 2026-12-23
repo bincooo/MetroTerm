@@ -106,7 +106,8 @@ pub struct Panel {
     pub(crate) edit_cursor: usize,
     pub(crate) ime_marked: Option<Range<usize>>,
     pub(crate) edit_dragging: bool,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) text_viewport: std::cell::RefCell<term_ui::TextViewport>,
 }
 
@@ -123,7 +124,7 @@ impl Panel {
             edit_cursor: 0,
             ime_marked: None,
             edit_dragging: false,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             text_viewport: std::cell::RefCell::new(term_ui::TextViewport::default()),
         }
     }
@@ -194,6 +195,65 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
+        self.reset_caret();
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn search_focused(&self) -> bool {
+        self.search_focused
+    }
+
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while the search field
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.search_focused {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the search caret should be painted: search field focused, active
+    /// window, collapsed selection and a visible blink phase. Render-time
+    /// focus facts are the source of truth, so a stale `search_focused` flag
+    /// can never keep a caret on screen.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        focus: term_ui::CaretFocus,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        focus.caret_paintable(self.search_focused, selection, self.caret_blink.visible())
+    }
+
+    /// Drop stale search focus after the panel loses focus. Query text and
+    /// selection data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if !self.search_focused {
+            return false;
+        }
+        self.search_focused = false;
+        true
+    }
+
+    /// Open the search field, focus it and place the caret at the end.
+    #[doc(hidden)]
+    pub fn activate_search(&mut self, cx: &mut Context<Self>) {
+        self.state.search_open = true;
+        self.search_focused = true;
+        self.edit_cursor = self.state.query.len();
+        self.edit_anchor = self.edit_cursor;
+        self.ime_marked = None;
+        self.reset_caret();
+        cx.notify();
     }
 
     pub fn on_activated(&mut self, cx: &mut Context<Self>) {

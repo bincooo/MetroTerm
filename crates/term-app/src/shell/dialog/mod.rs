@@ -81,6 +81,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_snippets_dialog_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -359,6 +360,7 @@ impl MetroDialogWindow {
             )
             .when(form_open, |el| {
                 el.child(self.render_snippet_form_overlay(
+                    focus,
                     &ui,
                     &title_value,
                     &command_value,
@@ -371,6 +373,7 @@ impl MetroDialogWindow {
     /// Centered modal form laid over the snippets list for creating a snippet.
     fn render_snippet_form_overlay(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         title_value: &str,
         command_value: &str,
@@ -398,6 +401,7 @@ impl MetroDialogWindow {
                             create_form_section()
                                 .child(create_form_label(i18n("Name"), ui))
                                 .child(self.session_text_field_with_placeholder(
+                                    focus,
                                     "snippet-title",
                                     ActiveTextInput::SnippetTitle,
                                     title_value.to_owned(),
@@ -410,6 +414,7 @@ impl MetroDialogWindow {
                             create_form_section()
                                 .child(create_form_label(i18n("Command"), ui))
                                 .child(self.session_text_field_with_placeholder(
+                                    focus,
                                     "snippet-command",
                                     ActiveTextInput::SnippetCommand,
                                     command_value.to_owned(),
@@ -465,7 +470,7 @@ impl MetroDialogWindow {
             wb.snippet_draft_command.clear();
             wb.active_input = ActiveTextInput::SnippetTitle;
             wb.edit_field = ActiveTextInput::None;
-            wb.input_caret_on = true;
+            wb.reset_caret();
             wcx.notify();
         });
         self.snippet_add_open = true;
@@ -696,6 +701,7 @@ impl Workbench {
     pub(in crate::shell) fn render_window_dialog(
         &self,
         dialog: WindowDialog,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ui = &self.theme.ui;
@@ -798,6 +804,7 @@ impl Workbench {
                                             self.window_name_draft.clone(),
                                             0,
                                             self.edit_value_view(
+                                                focus,
                                                 ActiveTextInput::WindowName,
                                                 &self.window_name_draft,
                                                 &self.window_name_draft,
@@ -971,7 +978,7 @@ impl Workbench {
                 self.edit_field = ActiveTextInput::None;
             }
         }
-        self.input_caret_on = true;
+        self.reset_caret();
         self.layout.active_modal = Some(modal);
 
         let parent_bounds = self.last_window_bounds;
@@ -1073,7 +1080,18 @@ impl Workbench {
                         .unwrap_or(true)
                 });
                 let view = dcx.new(|vcx| MetroDialogWindow::new(wb_for_view, modal, vcx));
-                view.update(dcx, |_, vcx| {
+                view.update(dcx, |dlg, vcx| {
+                    let dialog_focus = dlg.focus_handle.clone();
+                    vcx.on_blur(&dialog_focus, window, |dlg, _, cx| {
+                        dlg.workbench.update(cx, |wb, wcx| {
+                            if wb.layout.active_modal == Some(dlg.modal)
+                                && wb.clear_stale_input(wcx)
+                            {
+                                wcx.notify();
+                            }
+                        });
+                    })
+                    .detach();
                     vcx.observe_window_activation(window, |dlg, window, cx| {
                         if window.is_window_active() && !dlg.is_top_dialog(window, cx) {
                             dlg.workbench
@@ -1089,10 +1107,14 @@ impl Workbench {
                             dlg.proxy_kind_select_open = false;
                             dlg.jump_profile_select_open = false;
                             dlg.jump_auth_select_open = false;
+                            let modal = dlg.modal;
                             dlg.workbench.update(cx, |wb, wcx| {
                                 wb.font_select_open = false;
                                 wb.ui_font_select_open = false;
                                 wb.log_level_open = false;
+                                if wb.layout.active_modal == Some(modal) {
+                                    wb.clear_stale_input(wcx);
+                                }
                                 wcx.notify();
                             });
                             cx.notify();
@@ -1164,6 +1186,7 @@ impl Workbench {
             self.layout.active_modal = Some(modal);
             self.dialog_state.dialog_window = Some((modal, handle));
             self.active_input = input;
+            self.reset_caret();
             self.activate_top_dialog(cx);
         } else {
             self.layout.active_modal = None;

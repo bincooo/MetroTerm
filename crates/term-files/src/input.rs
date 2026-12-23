@@ -25,7 +25,8 @@ impl Panel {
         }
     }
 
-    pub(crate) fn edit_selection(&self, text: &str) -> (usize, usize) {
+    #[must_use]
+    pub fn edit_selection(&self, text: &str) -> (usize, usize) {
         term_ui::clamp_selection(text, self.edit_anchor, self.edit_cursor)
     }
 
@@ -39,7 +40,7 @@ impl Panel {
             *target = text;
         }
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         cx.stop_propagation();
         cx.notify();
     }
@@ -119,7 +120,7 @@ impl Panel {
                 cx.notify();
                 return;
             }
-            self.caret_on = true;
+            self.reset_caret();
             self.edit_field_key(ks, cx);
             return;
         }
@@ -132,7 +133,7 @@ impl Panel {
                 cx.notify();
                 return;
             }
-            self.caret_on = true;
+            self.reset_caret();
             self.edit_field_key(ks, cx);
             return;
         }
@@ -236,7 +237,7 @@ impl ImeTextField for Panel {
         self.edit_anchor = edit.anchor;
         self.edit_cursor = edit.cursor;
         self.ime_marked = edit.marked;
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 }

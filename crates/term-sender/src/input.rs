@@ -10,7 +10,7 @@ impl Panel {
         if self.active_field != ActiveField::Editor {
             return (text.len(), text.len());
         }
-        term_ui::clamp_selection(text, self.edit_anchor, self.state.cursor)
+        self.edit_selection(text)
     }
 
     pub(crate) fn handle_number_key(
@@ -86,7 +86,7 @@ impl Panel {
                 }
             }
         }
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 
@@ -131,7 +131,7 @@ impl Panel {
         self.state.cursor = self.state.cursor.min(self.state.buffer.len());
         self.edit_anchor = self.edit_anchor.min(self.state.buffer.len());
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         cx.stop_propagation();
         cx.notify();
     }
@@ -176,7 +176,7 @@ impl Panel {
         if self.active_field == ActiveField::None {
             return;
         }
-        self.caret_on = true;
+        self.reset_caret();
         let clip_paste = if (ks.modifiers.control || ks.modifiers.platform)
             && ks.key.eq_ignore_ascii_case("v")
         {
@@ -247,7 +247,7 @@ impl ImeTextField for Panel {
         self.state.cursor = edit.cursor;
         self.ime_field = ActiveField::Editor;
         self.ime_marked = edit.marked;
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 

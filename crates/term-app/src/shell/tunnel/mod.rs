@@ -263,6 +263,7 @@ impl DialogHost for MetroDialogWindow {
 
     fn render_text_field(
         &self,
+        focus: CaretFocus,
         id: &'static str,
         field: TunnelField,
         value: String,
@@ -277,7 +278,7 @@ impl DialogHost for MetroDialogWindow {
             TunnelField::Target => ActiveTextInput::TunnelTarget,
             TunnelField::TargetPort => ActiveTextInput::TunnelTargetPort,
         };
-        self.session_text_field_with_placeholder(id, input, value, placeholder, ui, cx)
+        self.session_text_field_with_placeholder(focus, id, input, value, placeholder, ui, cx)
             .into_any_element()
     }
 
@@ -294,6 +295,7 @@ impl DialogHost for MetroDialogWindow {
                 )
             {
                 wb.active_input = ActiveTextInput::TunnelBind;
+                wb.reset_caret();
             }
             wcx.notify();
         });

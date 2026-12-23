@@ -206,7 +206,8 @@ pub struct Panel {
     pub(crate) edit_dragging: bool,
     pub(crate) ime_marked: Option<Range<usize>>,
     pub(crate) ime_field: ActiveField,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) text_viewport: RefCell<term_ui::TextViewport>,
 }
 
@@ -224,7 +225,7 @@ impl Panel {
             edit_dragging: false,
             ime_marked: None,
             ime_field: ActiveField::None,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             text_viewport: RefCell::new(term_ui::TextViewport::default()),
         }
     }
@@ -370,7 +371,58 @@ impl Panel {
         self.edit_dragging = false;
         self.ime_marked = None;
         self.ime_field = ActiveField::None;
-        self.caret_on = true;
+        self.reset_caret();
+    }
+
+    #[doc(hidden)]
+    #[must_use]
+    pub fn active_field(&self) -> ActiveField {
+        self.active_field
+    }
+
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while an input field
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.active_field != ActiveField::None {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the caret of `field` should be painted: focused field, active
+    /// window, collapsed selection and a visible blink phase. Render-time
+    /// focus facts are the source of truth, so stale active-field flags can
+    /// never keep a caret on screen.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        field: ActiveField,
+        focus: term_ui::CaretFocus,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        focus.caret_paintable(
+            self.active_field == field,
+            selection,
+            self.caret_blink.visible(),
+        )
+    }
+
+    /// Drop stale input focus after the panel loses focus. Text and selection
+    /// data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if self.active_field == ActiveField::None {
+            return false;
+        }
+        self.active_field = ActiveField::None;
+        true
     }
 
     /// Focus the filter input and place the caret at the end.
@@ -379,7 +431,7 @@ impl Panel {
         self.edit_cursor = self.state.filter.len();
         self.edit_anchor = self.edit_cursor;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         cx.notify();
     }
 
@@ -457,7 +509,7 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = self.state.name_draft.len();
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         self.state.dialog = Some(dialog);
         self.state.dialog_error.clear();
         window.focus(&self.focus_handle, cx);

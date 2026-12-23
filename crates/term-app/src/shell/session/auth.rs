@@ -172,6 +172,7 @@ impl Workbench {
         self.edit_field = ActiveTextInput::None;
         self.ime_marked = None;
         self.active_input = ActiveTextInput::SshPassword;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -196,6 +197,7 @@ impl Workbench {
     /// checkbox and CANCEL / CONTINUE actions.
     pub(in crate::shell) fn render_ssh_password_prompt(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ui = &self.theme.ui;
@@ -418,6 +420,7 @@ impl Workbench {
                                     }
                                     _ => "Response",
                                 }),
+                                focus,
                                 cx,
                             ))
                             .when(is_password, |el| {

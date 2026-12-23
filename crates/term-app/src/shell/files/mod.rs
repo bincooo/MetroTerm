@@ -340,7 +340,38 @@ impl Workbench {
         })
     }
 
-    pub(in crate::shell) fn files_panel_focused(&self, window: &Window, cx: &App) -> bool {
-        self.files_panel.read(cx).focus_handle().is_focused(window)
+    /// Watch the Files panel's focus so its stale active-field flag is cleared
+    /// when the panel loses window focus or the window loses OS focus. Text and
+    /// selection data survive the blur.
+    pub(in crate::shell) fn observe_files_focus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus_handle = self.files_panel.read(cx).focus_handle();
+        cx.on_blur(&focus_handle, window, |this, _window, cx| {
+            this.clear_files_field(cx);
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.clear_files_field(cx);
+            }
+        })
+        .detach();
+    }
+
+    /// Clear a stale Files active field, notifying the panel and shell.
+    fn clear_files_field(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.files_panel.update(cx, |panel, pcx| {
+            let cleared = panel.clear_stale_field();
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        });
+        if cleared {
+            cx.notify();
+        }
     }
 }

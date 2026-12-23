@@ -8,7 +8,7 @@ use gpui::{
 use term_i18n::{i18n, i18n_args};
 use term_theme::UiTokens;
 use term_ui::{
-    IconName, create_icon_button, create_select_indicator, create_select_trigger,
+    CaretFocus, IconName, create_icon_button, create_select_indicator, create_select_trigger,
     create_select_value, to_hsla,
 };
 
@@ -20,7 +20,11 @@ fn monitor_stat_text(ui: &UiTokens, text: String) -> gpui::Div {
 }
 
 impl Panel {
-    pub fn render_monitor_tab(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_monitor_tab(
+        &self,
+        panel_focus: CaretFocus,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let ui = &theme.ui;
         let source = self.host.source(&*cx);
@@ -527,7 +531,13 @@ impl Panel {
                                             )
                                     })),
                             )
-                            .child(self.render_monitor_processes(ui, snap, remote, cx)),
+                            .child(self.render_monitor_processes(
+                                ui,
+                                snap,
+                                remote,
+                                panel_focus,
+                                cx,
+                            )),
                     )
                     .child(self.render_scrollbar(ui, cx)),
             )
@@ -591,6 +601,7 @@ impl Panel {
         ui: &UiTokens,
         snap: &crate::domain::MonitorSnapshot,
         remote: bool,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let query = self.state.query.trim().to_lowercase();
@@ -656,22 +667,20 @@ impl Panel {
                                             cx.listener(|this, _, window, cx| {
                                                 this.state.search_open = !this.state.search_open;
                                                 if this.state.search_open {
-                                                    this.search_focused = true;
-                                                    this.edit_cursor = this.state.query.len();
-                                                    this.edit_anchor = this.edit_cursor;
+                                                    this.activate_search(cx);
                                                     window.focus(&this.focus_handle, cx);
                                                 } else {
                                                     this.state.query.clear();
                                                     this.search_focused = false;
+                                                    cx.notify();
                                                 }
-                                                cx.notify();
                                             }),
                                         ),
                                     ),
                             ),
                     )
                     .when(self.state.search_open, |el| {
-                        el.child(self.render_search_field(ui, cx))
+                        el.child(self.render_search_field(ui, panel_focus, cx))
                     }),
             )
             .child(self.monitor_process_header(ui, cx))

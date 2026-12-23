@@ -40,6 +40,7 @@ impl EntityInputHandler for TerminalView {
     }
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         self.ime_preedit.clear();
+        self.reset_find_caret();
         cx.notify();
     }
     fn replace_text_in_range(
@@ -84,6 +85,10 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.ime_preedit = text.to_owned();
+        // IME editing is find-bar activity: keep the caret solid while composing.
+        if self.find_open {
+            self.reset_find_caret();
+        }
         cx.notify();
     }
     fn bounds_for_range(

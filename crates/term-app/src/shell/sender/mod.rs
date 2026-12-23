@@ -145,6 +145,42 @@ impl SenderHost for SenderHostAdapter {
 }
 
 impl Workbench {
+    /// Watch the Sender panel's focus so its stale active-field flag is cleared
+    /// when the panel loses window focus or the window loses OS focus. Text and
+    /// selection data survive the blur.
+    pub(in crate::shell) fn observe_sender_focus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus_handle = self.sender_panel.read(cx).focus_handle();
+        cx.on_blur(&focus_handle, window, |this, _window, cx| {
+            this.clear_sender_field(cx);
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                this.clear_sender_field(cx);
+            }
+        })
+        .detach();
+    }
+
+    /// Clear a stale Sender input field after the panel or window loses focus.
+    /// Text and selection data stay intact so refocusing restores them.
+    fn clear_sender_field(&mut self, cx: &mut Context<Self>) {
+        let cleared = self.sender_panel.update(cx, |panel, pcx| {
+            let cleared = panel.clear_stale_field();
+            if cleared {
+                pcx.notify();
+            }
+            cleared
+        });
+        if cleared {
+            cx.notify();
+        }
+    }
+
     pub fn dispatch_sender(&mut self, cx: &mut Context<Self>) {
         let panel = self.sender_panel.clone();
         cx.defer(move |cx| {

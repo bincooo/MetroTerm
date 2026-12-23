@@ -8,17 +8,22 @@ use gpui::{
 use term_i18n::i18n;
 use term_theme::UiTokens;
 use term_ui::{
-    EditableTextColors, IconName, create_form_field, create_icon, create_icon_button,
+    CaretFocus, EditableTextColors, IconName, create_form_field, create_icon, create_icon_button,
     create_ime_anchor, create_menu_row, create_positioned_menu_panel,
     create_positioned_select_menu, create_scrolling_text_hitbox, create_select_option,
     create_select_scroll_area, create_select_value, render_editable_text, to_hsla, ui_text_size,
 };
 
 impl Panel {
-    pub(crate) fn render_search_field(&self, ui: &UiTokens, cx: &mut Context<Self>) -> AnyElement {
-        let focused = self.search_focused;
+    pub(crate) fn render_search_field(
+        &self,
+        ui: &UiTokens,
+        panel_focus: CaretFocus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let field_focused = self.search_focused && panel_focus.focused;
         let text = self.state.query.clone();
-        let display = if text.is_empty() && !focused {
+        let display = if text.is_empty() && !field_focused {
             i18n("Search PID, name or user").to_string()
         } else {
             text.clone()
@@ -28,10 +33,10 @@ impl Panel {
         let content = render_editable_text(
             &text,
             &display,
-            focused,
+            field_focused && panel_focus.window_active,
             cursor,
-            selection,
-            focused && self.caret_on,
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -51,7 +56,7 @@ impl Panel {
             content,
             false,
             viewport,
-            focused.then_some(cursor),
+            field_focused.then_some(cursor),
             move |pos, ev, window, app| {
                 window.focus(&focus, app);
                 down_entity.update(app, |panel, cx| {
@@ -68,15 +73,19 @@ impl Panel {
                     }
                     panel.edit_dragging = ev.click_count < 2;
                     panel.ime_marked = None;
-                    panel.caret_on = true;
+                    panel.reset_caret();
                     cx.notify();
                 });
             },
             move |pos, app| {
                 drag_entity.update(app, |panel, cx| {
                     if panel.edit_dragging && panel.search_focused {
-                        panel.edit_cursor = pos.min(panel.state.query.len());
-                        cx.notify();
+                        let cursor = pos.min(panel.state.query.len());
+                        if panel.edit_cursor != cursor {
+                            panel.edit_cursor = cursor;
+                            panel.reset_caret();
+                            cx.notify();
+                        }
                     }
                 });
             },
@@ -100,9 +109,9 @@ impl Panel {
                         .h(px(28.0))
                         .px(px(8.0)),
                     ui,
-                    focused,
+                    field_focused,
                 )
-                .when(focused, |el| {
+                .when(field_focused, |el| {
                     el.child(create_ime_anchor(cx.entity(), self.focus_handle.clone()))
                 })
                 .flex()
@@ -111,11 +120,8 @@ impl Panel {
                 .text_size(ui_text_size(12.0))
                 .cursor_text()
                 .on_click(cx.listener(|panel, _, window, cx| {
-                    panel.search_focused = true;
-                    panel.edit_cursor = panel.state.query.len();
-                    panel.edit_anchor = panel.edit_cursor;
+                    panel.activate_search(cx);
                     window.focus(&panel.focus_handle, cx);
-                    cx.notify();
                 }))
                 .child(create_icon(IconName::Search, 14.0, to_hsla(ui.muted)))
                 .child(
@@ -144,12 +150,9 @@ impl Panel {
                         )
                         .on_click(cx.listener(|panel, _, window, cx| {
                             panel.state.query.clear();
-                            panel.search_focused = true;
-                            panel.edit_cursor = 0;
-                            panel.edit_anchor = 0;
+                            panel.activate_search(cx);
                             window.focus(&panel.focus_handle, cx);
                             cx.stop_propagation();
-                            cx.notify();
                         })),
                     )
                 }),
@@ -377,6 +380,6 @@ impl Render for Panel {
             .flex_1()
             .w_full()
             .overflow_hidden()
-            .child(self.render_monitor_tab(cx))
+            .child(self.render_monitor_tab(CaretFocus::new(&self.focus_handle, window), cx))
     }
 }

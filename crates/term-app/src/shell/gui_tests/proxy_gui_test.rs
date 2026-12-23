@@ -1833,7 +1833,7 @@ fn global_proxy_empty_host_focus_and_no_proxy_clears_focus() {
                         }
                         // The caret blinks on a 530 ms tick; wait for an
                         // "on" phase instead of sampling once.
-                        if !wb.input_caret_on {
+                        if !wb.input_caret.visible() {
                             return Ok(false);
                         }
                         let status = std::process::Command::new("xdotool")

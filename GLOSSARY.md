@@ -40,6 +40,16 @@ _Avoid_: 与 `DockPanelView` 混称
 一个标签页，持有一个 `ConnectionProfile` 与一个 `primary_view`（`TerminalView`）；一个 Tab 托管一个 `Session`。分屏（`TerminalSplit`）的叶子引用若干 Tab id。
 _Avoid_: 用 tab 指运行时连接本身（那是 Session）
 
+### 输入与焦点
+
+**Caret**：
+文本输入框里的插入光标（闪烁的竖线）。只在输入框持有焦点时绘制。
+_Avoid_: 用 cursor 指输入框插入点
+
+**Cursor**：
+终端区域里的光标，与输入框的 Caret 是不同概念；外观设置里的「Cursor blink」只针对它。
+_Avoid_: 用 caret 指终端光标
+
 ### 已知命名债务（历史遗留，本次不改）
 
 **Filer / Files**：

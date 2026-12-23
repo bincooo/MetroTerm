@@ -33,6 +33,7 @@ impl MetroDialogWindow {
                             _ => ActiveTextInput::LockPassword,
                         };
                         wb.edit_field = ActiveTextInput::None;
+                        wb.reset_caret();
                         wcx.notify();
                     });
                     cx.stop_propagation();
@@ -66,7 +67,7 @@ impl MetroDialogWindow {
                             _ => ActiveTextInput::SnippetTitle,
                         };
                         wb.edit_field = ActiveTextInput::None;
-                        wb.input_caret_on = true;
+                        wb.reset_caret();
                         wcx.notify();
                     });
                     cx.stop_propagation();
@@ -462,7 +463,7 @@ impl MetroDialogWindow {
                 };
                 wb.active_input = fields[next];
                 wb.edit_field = ActiveTextInput::None;
-                wb.input_caret_on = true;
+                wb.reset_caret();
                 wcx.notify();
             });
             cx.stop_propagation();
@@ -511,7 +512,7 @@ impl MetroDialogWindow {
                     if let ActiveTextInput::NumberField(field) = wb.active_input {
                         wb.start_number_edit(field, wcx);
                     }
-                    wb.input_caret_on = true;
+                    wb.reset_caret();
                     wcx.notify();
                 });
                 return;

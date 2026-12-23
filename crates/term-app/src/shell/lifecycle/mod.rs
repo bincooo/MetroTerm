@@ -54,6 +54,29 @@ impl PersistRequest {
     }
 }
 
+/// Cloned panel handles driven by the single 530ms caret tick. Adding an
+/// input-bearing panel extends this list once instead of wiring a private timer.
+struct PanelCaretTicks {
+    explorer: Entity<term_explorer::Panel>,
+    session: Entity<term_session::Panel>,
+    sender: Entity<term_sender::Panel>,
+    files: Entity<term_files::Panel>,
+    monitor: Entity<term_monitor::Panel>,
+}
+
+impl PanelCaretTicks {
+    fn tick(&self, views: &[Entity<term_terminal::TerminalView>], cx: &mut gpui::AsyncApp) {
+        self.explorer.update(cx, |panel, pcx| panel.tick_caret(pcx));
+        self.session.update(cx, |panel, pcx| panel.tick_caret(pcx));
+        self.sender.update(cx, |panel, pcx| panel.tick_caret(pcx));
+        self.files.update(cx, |panel, pcx| panel.tick_caret(pcx));
+        self.monitor.update(cx, |panel, pcx| panel.tick_caret(pcx));
+        for view in views {
+            view.update(cx, |view, vcx| view.tick_caret(vcx));
+        }
+    }
+}
+
 /// 后台持久化 worker：等待唤醒，取走最新快照并落盘。
 /// 以「槽位 + 信号」合并请求，短时间内的多次保存只写最后一版。
 pub(crate) async fn run_persist_worker(
@@ -78,12 +101,41 @@ pub(crate) async fn run_persist_worker(
 }
 
 impl Workbench {
+    /// Register focus/blur and window-activation cleanup for every docked panel
+    /// that owns a text input. New input-bearing panels extend this single
+    /// entry point instead of every window setup site.
+    pub fn observe_panel_focuses(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.observe_explorer_focus(window, cx);
+        self.observe_session_focus(window, cx);
+        self.observe_sender_focus(window, cx);
+        self.observe_files_focus(window, cx);
+        self.observe_monitor_focus(window, cx);
+    }
+
     /// Close native workbench popups if their parent moves, resizes or loses OS focus.
     pub fn observe_popup_parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_handle = self.focus_handle.clone();
+        cx.on_blur(&focus_handle, window, |this, _window, cx| {
+            if this.layout.active_modal.is_none()
+                && !this.dialog_state.native_confirmation_open
+                && this.clear_stale_input(cx)
+            {
+                cx.notify();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             this.update_agent_viewed(window.is_window_active(), window.is_visible(), cx);
             if !window.is_window_active() {
                 this.tmux_resize_repeat = None;
+                // Whole-window deactivation hides the caret immediately; also
+                // drop stale active-input flags unless a separate dialog owns them.
+                if this.layout.active_modal.is_none()
+                    && !this.dialog_state.native_confirmation_open
+                    && this.clear_stale_input(cx)
+                {
+                    cx.notify();
+                }
             } else if this.dialog_state.dialog_window.is_some()
                 || this.dialog_state.native_confirmation_open
             {
@@ -163,12 +215,20 @@ impl Workbench {
         let files_tick = files_panel.clone();
         let monitor_tick = monitor_panel.clone();
         let tunnels_tick = tunnels_panel.clone();
+        let caret_ticks = PanelCaretTicks {
+            explorer: explorer_panel.clone(),
+            session: session_panel.clone(),
+            sender: sender_panel.clone(),
+            files: files_panel.clone(),
+            monitor: monitor_panel.clone(),
+        };
         cx.spawn(async move |weak: gpui::WeakEntity<Self>, cx| {
             let mut last_session_states = Vec::new();
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(530))
                     .await;
+                let mut find_caret_views = Vec::new();
                 let alive = weak
                     .update(cx, |this, cx| {
                         this.persist_workspaces(cx);
@@ -232,6 +292,7 @@ impl Workbench {
                             && !this.explorer_dialog_open(cx)
                             && !this.files_panel.read(cx).operation_open()
                         {
+                            let mut reset_input_caret = false;
                             for tab in &this.tabs {
                                 let session = &tab.primary_view.read(cx).session;
                                 while let Ok(prompt) = session.ssh_host_key_prompts().try_recv() {
@@ -251,6 +312,7 @@ impl Workbench {
                                         this.ssh_remember_password = false;
                                         this.active_input = ActiveTextInput::SshPassword;
                                         this.edit_field = ActiveTextInput::None;
+                                        reset_input_caret = true;
                                         this.ssh_password_prompt =
                                             Some((tab.title.clone(), session.clone(), prompt));
                                         changed = true;
@@ -261,14 +323,25 @@ impl Workbench {
                                     break;
                                 }
                             }
+                            if reset_input_caret {
+                                this.reset_caret();
+                            }
                         }
                         if this.lock_state.lock_view.is_some() {
                             changed = true;
                         }
                         if this.active_input != ActiveTextInput::None {
-                            this.input_caret_on = !this.input_caret_on;
+                            this.input_caret.tick();
                             changed = true;
                         }
+                        // Current-workspace terminal views receive the same
+                        // single tick outside the lease (their find-bar carets
+                        // are the only caret state they own).
+                        find_caret_views = this
+                            .tabs
+                            .iter()
+                            .map(|tab| tab.primary_view.clone())
+                            .collect();
                         if changed {
                             cx.notify();
                         }
@@ -291,6 +364,9 @@ impl Workbench {
                     let _ = weak.update(cx, |_, cx| cx.notify());
                 }
                 files_tick.update(cx, |panel, pcx| panel.poll(pcx));
+                // Panel and terminal find-bar carets flip on the same single
+                // tick through one uniform list (no private timers).
+                caret_ticks.tick(&find_caret_views, cx);
             }
         })
         .detach();
@@ -432,7 +508,7 @@ impl Workbench {
             edit_cursor: 0,
             edit_dragging: false,
             text_viewports: RefCell::new(HashMap::new()),
-            input_caret_on: true,
+            input_caret: term_ui::CaretBlink::new(),
             menu_state: menu_state::MenuState::new(),
             hovered_scrollbar: None,
             native_workbench_popup_open: false,

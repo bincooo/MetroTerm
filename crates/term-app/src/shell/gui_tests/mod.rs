@@ -8,11 +8,23 @@ use std::sync::{Arc, Mutex};
 mod agent_gui_test;
 mod auth_gui_test;
 #[cfg(target_os = "linux")]
+mod caret_gui_test;
+#[cfg(target_os = "linux")]
+mod caret_support;
+#[cfg(target_os = "linux")]
 mod controls_gui_test;
+#[cfg(target_os = "linux")]
+mod explorer_caret_gui_test;
 #[cfg(target_os = "linux")]
 mod export_gui_test;
 #[cfg(target_os = "linux")]
+mod files_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod files_gui_test;
+#[cfg(target_os = "linux")]
+mod find_caret_gui_test;
+#[cfg(target_os = "linux")]
+mod monitor_caret_gui_test;
 #[cfg(target_os = "linux")]
 mod monitor_gui_test;
 #[cfg(target_os = "linux")]
@@ -21,9 +33,13 @@ mod proxy_gui_test;
 #[cfg(target_os = "linux")]
 mod search_gui_test;
 #[cfg(target_os = "linux")]
+mod sender_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod sender_gui_test;
 #[cfg(unix)]
 mod serial_gui_test;
+#[cfg(target_os = "linux")]
+mod session_caret_gui_test;
 #[cfg(target_os = "linux")]
 mod settings_gui_test;
 #[cfg(target_os = "linux")]

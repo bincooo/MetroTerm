@@ -10,7 +10,7 @@ use gpui::{
 use term_i18n::{i18n, i18n_args};
 use term_theme::{ColorRgba, MetroThemeMode, UiTokens};
 use term_ui::{
-    EditableTextColors, IconName, create_drag_preview, create_icon, create_ime_anchor,
+    CaretFocus, EditableTextColors, IconName, create_drag_preview, create_icon, create_ime_anchor,
     create_menu_row, create_menu_separator, create_panel_filter_bar, create_panel_filter_indicator,
     create_panel_filter_input, create_positioned_menu_panel, create_scrolling_text_hitbox,
     render_editable_text, shimmer_text, to_hsla, ui_text_size, with_metro_table_tooltip,
@@ -87,10 +87,15 @@ fn tab_menu_row(
 }
 
 impl Panel {
-    fn render_filter_bar(&self, ui: &UiTokens, cx: &mut Context<Self>) -> AnyElement {
-        let focused = self.filter_focused;
+    fn render_filter_bar(
+        &self,
+        ui: &UiTokens,
+        panel_focus: CaretFocus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let field_focused = self.filter_focused && panel_focus.focused;
         let text = self.state.filter.clone();
-        let display = if text.is_empty() && !focused {
+        let display = if text.is_empty() && !field_focused {
             i18n("Filter open tabs").to_string()
         } else {
             text.clone()
@@ -100,10 +105,10 @@ impl Panel {
         let content = render_editable_text(
             &text,
             &display,
-            focused,
+            field_focused && panel_focus.window_active,
             cursor,
-            selection,
-            focused && self.caret_on,
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -123,7 +128,7 @@ impl Panel {
             content,
             false,
             viewport,
-            focused.then_some(cursor),
+            field_focused.then_some(cursor),
             move |pos, ev, window, app| {
                 window.focus(&focus, app);
                 down_entity.update(app, |panel, cx| {
@@ -140,7 +145,7 @@ impl Panel {
                     }
                     panel.edit_dragging = ev.click_count < 2;
                     panel.ime_marked = None;
-                    panel.caret_on = true;
+                    panel.reset_caret();
                     cx.notify();
                 });
             },
@@ -148,6 +153,7 @@ impl Panel {
                 drag_entity.update(app, |panel, cx| {
                     if panel.edit_dragging && panel.filter_focused {
                         panel.edit_cursor = pos.min(panel.state.filter.len());
+                        panel.reset_caret();
                         cx.notify();
                     }
                 });
@@ -158,8 +164,8 @@ impl Panel {
         );
         create_panel_filter_bar(ui)
             .child(
-                create_panel_filter_input("session-filter-input", ui, focused)
-                    .when(focused, |el| {
+                create_panel_filter_input("session-filter-input", ui, field_focused)
+                    .when(field_focused, |el| {
                         el.child(create_ime_anchor(cx.entity(), self.focus_handle.clone()))
                     })
                     .on_click(cx.listener(|panel, _, window, cx| {
@@ -444,10 +450,11 @@ impl SessionTabKind {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let ui = theme.ui;
         let m = theme.metrics;
+        let focus = CaretFocus::new(&self.focus_handle, window);
         let active_id = self.host.active_tab_id(&*cx);
         let q = self.state.filter.trim().to_lowercase();
         let tabs: Vec<SessionTabView> = self
@@ -461,7 +468,7 @@ impl Render for Panel {
             })
             .collect();
         let count = tabs.len();
-        let filter_bar = self.render_filter_bar(&ui, cx);
+        let filter_bar = self.render_filter_bar(&ui, focus, cx);
         let rows = div()
             .relative()
             .flex_1()

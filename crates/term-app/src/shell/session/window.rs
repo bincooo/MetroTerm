@@ -261,6 +261,7 @@ impl Workbench {
             self.edit_field = ActiveTextInput::None;
             self.init_edit_selection(&*cx);
             self.edit_anchor = 0;
+            self.reset_caret();
         } else {
             self.active_input = ActiveTextInput::None;
         }
@@ -330,6 +331,7 @@ impl Workbench {
             window.focus(&self.focus_handle, cx);
         } else if self.ssh_password_prompt.is_some() {
             self.active_input = ActiveTextInput::SshPassword;
+            self.reset_caret();
             window.focus(&self.focus_handle, cx);
         } else if self.ssh_prompt.is_some() {
             window.focus(&self.focus_handle, cx);
@@ -339,6 +341,7 @@ impl Workbench {
         }
         if self.dialog_state.dialog_window.is_some() {
             self.active_input = self.dialog_state.confirmation_saved_input;
+            self.reset_caret();
             self.activate_top_dialog(cx);
         }
         cx.notify();
@@ -467,6 +470,7 @@ impl Workbench {
         }
         if self.dialog_state.dialog_window.is_some() {
             self.active_input = self.dialog_state.confirmation_saved_input;
+            self.reset_caret();
             self.activate_top_dialog(cx);
         } else if let Some(tab) = self.tabs.get(self.active_tab_idx) {
             let fh = tab.primary_view.read(cx).focus_handle.clone();

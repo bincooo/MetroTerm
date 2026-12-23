@@ -106,7 +106,7 @@ use term_terminal::{
 };
 use term_theme::{ColorRgba, MetroTheme, MetroThemeMode, TerminalScheme, UiTokens};
 use term_ui::{
-    IconName, METRO_COMPACT_FORM_HEIGHT, METRO_INPUT_ICON_GAP, METRO_INPUT_INSET,
+    CaretFocus, IconName, METRO_COMPACT_FORM_HEIGHT, METRO_INPUT_ICON_GAP, METRO_INPUT_INSET,
     METRO_MENU_ROW_HEIGHT, METRO_MENU_SEPARATOR_HEIGHT, METRO_SELECT_GAP, PASSWORD_MASK,
     SelectScrollState, create_checkbox, create_dialog_body, create_dialog_content,
     create_dialog_danger_button, create_dialog_embedded_titlebar, create_dialog_footer,
@@ -1188,7 +1188,8 @@ pub struct Workbench {
     edit_cursor: usize,
     edit_dragging: bool,
     text_viewports: RefCell<HashMap<ActiveTextInput, term_ui::TextViewport>>,
-    input_caret_on: bool,
+    /// Shared input caret blink phase, advanced by the global 530ms tick.
+    input_caret: term_ui::CaretBlink,
     hovered_scrollbar: Option<ScrollbarId>,
     native_workbench_popup_open: bool,
     pub(in crate::shell) tunnels_panel: Entity<term_tunnel::Panel>,

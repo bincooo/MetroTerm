@@ -29,6 +29,8 @@ mod sender_gui_test;
 #[cfg(unix)]
 mod serial_gui_test;
 #[cfg(target_os = "linux")]
+mod session_caret_gui_test;
+#[cfg(target_os = "linux")]
 mod settings_gui_test;
 #[cfg(target_os = "linux")]
 mod split_gui_test;

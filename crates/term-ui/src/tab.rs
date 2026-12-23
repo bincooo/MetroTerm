@@ -50,7 +50,7 @@ pub fn create_tab_item(
         .bg(if selected { active_bg } else { inactive_bg })
 }
 
-/// Tab title label with selection-aware ink.
+/// Tab title label with selection-aware ink, vertically centered in its full-height slot.
 pub fn create_tab_title(
     text: impl Into<SharedString>,
     selected: bool,
@@ -61,6 +61,9 @@ pub fn create_tab_title(
     let text: SharedString = text.into();
     div()
         .h_full()
+        .flex()
+        .flex_col()
+        .justify_center()
         .overflow_hidden()
         .whitespace_nowrap()
         .text_ellipsis()
@@ -92,4 +95,26 @@ pub fn create_tab_close_button(
         tip,
         ui,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{FlexDirection, JustifyContent};
+    use term_theme::{MetroTheme, MetroThemeMode};
+
+    #[test]
+    fn tab_title_centers_text_vertically_in_its_full_height_slot() {
+        let ui = MetroTheme::for_mode(MetroThemeMode::Dark).ui;
+        let mut title = create_tab_title(
+            "Session",
+            true,
+            to_hsla(ui.ink),
+            to_hsla(ui.muted),
+            px(12.0),
+        );
+        let style = title.style();
+        assert_eq!(style.flex_direction, Some(FlexDirection::Column));
+        assert_eq!(style.justify_content, Some(JustifyContent::Center));
+    }
 }

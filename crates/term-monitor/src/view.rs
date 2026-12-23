@@ -8,7 +8,7 @@ use gpui::{
 use term_i18n::{i18n, i18n_args};
 use term_theme::UiTokens;
 use term_ui::{
-    IconName, create_icon_button, create_select_indicator, create_select_trigger,
+    CaretFocus, IconName, create_icon_button, create_select_indicator, create_select_trigger,
     create_select_value, to_hsla,
 };
 
@@ -19,30 +19,10 @@ fn monitor_stat_text(ui: &UiTokens, text: String) -> gpui::Div {
         .child(text)
 }
 
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of `Render::render` so drawing never trusts stale search-focus flags.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PanelFocus {
-    /// The panel's focus handle currently holds window focus.
-    pub focused: bool,
-    /// The window is OS-active.
-    pub window_active: bool,
-}
-
-impl PanelFocus {
-    #[must_use]
-    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
-    }
-}
-
 impl Panel {
     pub fn render_monitor_tab(
         &self,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
@@ -621,7 +601,7 @@ impl Panel {
         ui: &UiTokens,
         snap: &crate::domain::MonitorSnapshot,
         remote: bool,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let query = self.state.query.trim().to_lowercase();

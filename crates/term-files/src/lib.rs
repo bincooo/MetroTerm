@@ -37,9 +37,9 @@ pub use state::{
 };
 pub use transfer::{RemoteTransferState, TransferItem};
 pub use view::{
-    FILER_MENU_WIDTH, FilerAction, FilerMenuRow, FilerRow, FilerRowMenuCaps, PanelFocus,
-    filer_column_label, filer_context_row, filer_menu_row, filer_more_menu_base, filer_row_menu,
-    localized_filer_type, quote_filer_paths,
+    FILER_MENU_WIDTH, FilerAction, FilerMenuRow, FilerRow, FilerRowMenuCaps, filer_column_label,
+    filer_context_row, filer_menu_row, filer_more_menu_base, filer_row_menu, localized_filer_type,
+    quote_filer_paths,
 };
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
@@ -158,10 +158,11 @@ impl Panel {
         self.edit_cursor = 0;
         self.edit_dragging = false;
         self.ime_marked = None;
-        self.caret_blink.reset();
+        self.reset_caret();
         self.text_viewports.borrow_mut().clear();
     }
 
+    #[doc(hidden)]
     #[must_use]
     pub fn active_field(&self) -> FilesField {
         self.active_field
@@ -187,33 +188,19 @@ impl Panel {
     /// window, collapsed selection and a visible blink phase. Render-time
     /// focus facts are the source of truth, so stale active-field flags can
     /// never keep a caret on screen.
+    #[doc(hidden)]
     #[must_use]
     pub fn caret_paintable(
         &self,
         field: FilesField,
-        focused: bool,
-        window_active: bool,
+        focus: term_ui::CaretFocus,
         selection: Option<(usize, usize)>,
     ) -> bool {
-        term_ui::caret_visible(
-            self.active_field == field && focused,
-            window_active,
+        focus.caret_paintable(
+            self.active_field == field,
             selection,
             self.caret_blink.visible(),
         )
-    }
-
-    /// Selection highlight shows only while `field` is focused in an active
-    /// window; the anchor/cursor data itself is always kept.
-    #[must_use]
-    pub fn visible_selection(
-        field_focused: bool,
-        window_active: bool,
-        selection: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        (field_focused && window_active)
-            .then_some(selection)
-            .flatten()
     }
 
     /// Drop stale input focus after the panel loses focus. Text and selection

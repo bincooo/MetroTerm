@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use term_i18n::{Language, i18n, i18n_args};
 use term_theme::UiTokens;
 use term_ui::{
-    EditableTextColors, IconName, MetroTableColumn, create_dialog_danger_button,
+    CaretFocus, EditableTextColors, IconName, MetroTableColumn, create_dialog_danger_button,
     create_dialog_embedded_titlebar, create_dialog_footer, create_dialog_padded_content,
     create_dialog_primary_button, create_dialog_secondary_button, create_floating_menu_shadows,
     create_icon, create_icon_button, create_ime_anchor, create_menu_panel, create_menu_row,
@@ -24,26 +24,6 @@ use term_ui::{
     create_table_header_cell, create_table_resizer, render_editable_text, to_hsla,
     with_metro_table_tooltip, with_metro_tooltip,
 };
-
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of `Render::render` so drawing never trusts stale active-field flags.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PanelFocus {
-    /// The panel's focus handle currently holds window focus.
-    pub focused: bool,
-    /// The window is OS-active.
-    pub window_active: bool,
-}
-
-impl PanelFocus {
-    #[must_use]
-    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
-    }
-}
 
 /// Items of the Filer row context menu. One definition for every transport;
 /// capabilities decide what is enabled and which verbs apply.
@@ -996,7 +976,7 @@ impl Panel {
         field: FilesField,
         text: String,
         display: String,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         colors: EditableTextColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1008,13 +988,8 @@ impl Panel {
             &display,
             field_focused && panel_focus.window_active,
             cursor,
-            Self::visible_selection(field_focused, panel_focus.window_active, selection),
-            self.caret_paintable(
-                field,
-                panel_focus.focused,
-                panel_focus.window_active,
-                selection,
-            ),
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(field, panel_focus, selection),
             colors,
         );
         let viewport = self
@@ -1075,7 +1050,7 @@ impl Panel {
     fn render_filer_panel(
         &self,
         theme: &term_theme::MetroTheme,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = &theme.ui;
@@ -2022,7 +1997,7 @@ impl Panel {
         &self,
         theme: &term_theme::MetroTheme,
         status_message: &str,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = &theme.ui;
@@ -2257,7 +2232,7 @@ impl Render for Panel {
                 )
                 .into_any_element();
         }
-        let focus = PanelFocus::new(&self.focus_handle, window);
+        let focus = CaretFocus::new(&self.focus_handle, window);
         self.render_filer_panel(&theme, focus, cx)
             .into_any_element()
     }

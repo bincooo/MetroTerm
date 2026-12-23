@@ -1,5 +1,5 @@
 //! Shared Monitor widgets: search field, context menus, scrollbar and root render.
-use crate::{MonitorProcessAction, Panel, PanelFocus};
+use crate::{MonitorProcessAction, Panel};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
@@ -8,7 +8,7 @@ use gpui::{
 use term_i18n::i18n;
 use term_theme::UiTokens;
 use term_ui::{
-    EditableTextColors, IconName, create_form_field, create_icon, create_icon_button,
+    CaretFocus, EditableTextColors, IconName, create_form_field, create_icon, create_icon_button,
     create_ime_anchor, create_menu_row, create_positioned_menu_panel,
     create_positioned_select_menu, create_scrolling_text_hitbox, create_select_option,
     create_select_scroll_area, create_select_value, render_editable_text, to_hsla, ui_text_size,
@@ -18,7 +18,7 @@ impl Panel {
     pub(crate) fn render_search_field(
         &self,
         ui: &UiTokens,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let field_focused = self.search_focused && panel_focus.focused;
@@ -35,8 +35,8 @@ impl Panel {
             &display,
             field_focused && panel_focus.window_active,
             cursor,
-            Self::visible_selection(field_focused, panel_focus.window_active, selection),
-            self.caret_paintable(panel_focus.focused, panel_focus.window_active, selection),
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -380,6 +380,6 @@ impl Render for Panel {
             .flex_1()
             .w_full()
             .overflow_hidden()
-            .child(self.render_monitor_tab(PanelFocus::new(&self.focus_handle, window), cx))
+            .child(self.render_monitor_tab(CaretFocus::new(&self.focus_handle, window), cx))
     }
 }

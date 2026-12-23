@@ -197,6 +197,7 @@ impl Workbench {
     /// checkbox and CANCEL / CONTINUE actions.
     pub(in crate::shell) fn render_ssh_password_prompt(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ui = &self.theme.ui;
@@ -419,6 +420,7 @@ impl Workbench {
                                     }
                                     _ => "Response",
                                 }),
+                                focus,
                                 cx,
                             ))
                             .when(is_password, |el| {

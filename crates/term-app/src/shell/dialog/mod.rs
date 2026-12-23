@@ -81,6 +81,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_snippets_dialog_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -359,6 +360,7 @@ impl MetroDialogWindow {
             )
             .when(form_open, |el| {
                 el.child(self.render_snippet_form_overlay(
+                    focus,
                     &ui,
                     &title_value,
                     &command_value,
@@ -371,6 +373,7 @@ impl MetroDialogWindow {
     /// Centered modal form laid over the snippets list for creating a snippet.
     fn render_snippet_form_overlay(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         title_value: &str,
         command_value: &str,
@@ -398,6 +401,7 @@ impl MetroDialogWindow {
                             create_form_section()
                                 .child(create_form_label(i18n("Name"), ui))
                                 .child(self.session_text_field_with_placeholder(
+                                    focus,
                                     "snippet-title",
                                     ActiveTextInput::SnippetTitle,
                                     title_value.to_owned(),
@@ -410,6 +414,7 @@ impl MetroDialogWindow {
                             create_form_section()
                                 .child(create_form_label(i18n("Command"), ui))
                                 .child(self.session_text_field_with_placeholder(
+                                    focus,
                                     "snippet-command",
                                     ActiveTextInput::SnippetCommand,
                                     command_value.to_owned(),
@@ -696,6 +701,7 @@ impl Workbench {
     pub(in crate::shell) fn render_window_dialog(
         &self,
         dialog: WindowDialog,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let ui = &self.theme.ui;
@@ -798,7 +804,7 @@ impl Workbench {
                                             self.window_name_draft.clone(),
                                             0,
                                             self.edit_value_view(
-                                                self.render_focus,
+                                                focus,
                                                 ActiveTextInput::WindowName,
                                                 &self.window_name_draft,
                                                 &self.window_name_draft,

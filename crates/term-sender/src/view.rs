@@ -13,33 +13,14 @@ use std::time::Duration;
 use term_i18n::i18n;
 use term_theme::{MetroMetrics, UiTokens};
 use term_ui::{
-    IconName, TextViewport, create_checkbox, create_icon, create_icon_button, create_ime_anchor,
-    create_number_field, create_number_step, create_number_stepper, create_number_value_area,
-    create_positioned_select_menu, create_radio, create_scrolling_text_hitbox,
-    create_select_indicator, create_select_option, create_select_scroll_area,
-    create_select_trigger, create_select_value, number_stepper_arrow_color, number_stepper_colors,
-    render_form_text, render_number_value, to_hsla, with_metro_tooltip,
+    CaretFocus, IconName, TextViewport, create_checkbox, create_icon, create_icon_button,
+    create_ime_anchor, create_number_field, create_number_step, create_number_stepper,
+    create_number_value_area, create_positioned_select_menu, create_radio,
+    create_scrolling_text_hitbox, create_select_indicator, create_select_option,
+    create_select_scroll_area, create_select_trigger, create_select_value,
+    number_stepper_arrow_color, number_stepper_colors, render_form_text, render_number_value,
+    to_hsla, with_metro_tooltip,
 };
-
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of `Render::render` so drawing never trusts stale active-field flags.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PanelFocus {
-    /// The panel's focus handle currently holds window focus.
-    pub focused: bool,
-    /// The window is OS-active.
-    pub window_active: bool,
-}
-
-impl PanelFocus {
-    #[must_use]
-    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
-    }
-}
 
 impl Panel {
     #[allow(clippy::too_many_arguments)]
@@ -51,7 +32,7 @@ impl Panel {
         unit_suffix: Option<&'static str>,
         at_min: bool,
         at_max: bool,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         ui: &UiTokens,
         _m: &MetroMetrics,
         cx: &mut Context<Self>,
@@ -123,15 +104,14 @@ impl Panel {
                         render_number_value(
                             value_before,
                             value_after,
-                            Self::visible_selection(
+                            term_ui::visible_selection(
                                 field_focused,
                                 panel_focus.window_active,
                                 value_selected,
                             ),
                             self.caret_paintable(
                                 ActiveField::Number(field),
-                                panel_focus.focused,
-                                panel_focus.window_active,
+                                panel_focus,
                                 value_selected,
                             ),
                             text_col,
@@ -369,7 +349,7 @@ impl Panel {
         line: &str,
         start: usize,
         is_cursor_line: bool,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         ui: &UiTokens,
     ) -> gpui::Div {
         let field_focused = self.active_field == ActiveField::Editor && panel_focus.focused;
@@ -386,13 +366,9 @@ impl Panel {
         render_form_text(
             line.to_string(),
             at,
-            Self::visible_selection(field_focused, panel_focus.window_active, raw_selection),
-            self.caret_paintable(
-                ActiveField::Editor,
-                panel_focus.focused,
-                panel_focus.window_active,
-                full_selection,
-            ) && is_cursor_line,
+            term_ui::visible_selection(field_focused, panel_focus.window_active, raw_selection),
+            self.caret_paintable(ActiveField::Editor, panel_focus, full_selection)
+                && is_cursor_line,
             to_hsla(ui.ink),
             to_hsla(ui.caret),
             to_hsla(ui.control_focus),
@@ -482,7 +458,7 @@ impl Render for Panel {
         let ui = &theme.ui;
         let m = &theme.metrics;
         let mono_family = self.host.mono_font_family(&*cx);
-        let panel_focus = PanelFocus::new(&self.focus_handle, window);
+        let panel_focus = CaretFocus::new(&self.focus_handle, window);
         let is_editor_focused = self.active_field == ActiveField::Editor && panel_focus.focused;
         let raw_lines: Vec<String> = self
             .state

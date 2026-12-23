@@ -15,8 +15,10 @@ pub mod panel;
 pub mod scrollbar;
 pub mod select_scroll;
 pub mod status;
-pub mod tab;
+// Keep the original order (table before tab); rustfmt sorts alphabetically.
+#[rustfmt::skip]
 pub mod table;
+pub mod tab;
 pub(crate) mod text_edit;
 pub mod tooltip;
 pub use button::{
@@ -24,7 +26,7 @@ pub use button::{
     create_dialog_secondary_button, create_icon_button, create_primary_button,
     create_window_close_button,
 };
-pub use caret::{CaretBlink, caret_visible};
+pub use caret::{CaretBlink, CaretFocus, caret_visible, visible_selection};
 pub use design::{
     METRO_DIALOG_FOOTER_HEIGHT, METRO_DIALOG_HORIZONTAL_INSET, METRO_DIALOG_TITLE_HEIGHT,
     METRO_SEGMENTED_HEIGHT, MetroDesignColors, MetroDesignMetrics, MetroDesignTokens,
@@ -71,11 +73,13 @@ pub use panel::{
 pub use scrollbar::{ScrollbarGeometry, create_panel_scrollbar, create_scrollbar_geometry};
 pub use select_scroll::{SelectScrollState, create_select_scroll_area};
 pub use status::{create_meter, create_status_shortcut_badge, create_status_workspace_width_limit};
-pub use tab::{create_tab_bar, create_tab_close_button, create_tab_item, create_tab_title};
+// Keep the original order (table before tab); rustfmt sorts alphabetically.
+#[rustfmt::skip]
 pub use table::{
     MetroTableColumn, create_table_cell, create_table_header, create_table_header_cell,
     create_table_resizer, create_table_row,
 };
+pub use tab::{create_tab_bar, create_tab_close_button, create_tab_item, create_tab_title};
 pub use text_edit::{
     EditableTextColors, ImeEdit, TextEdit, byte_to_utf16, clamp_selection, commit_ime_edit,
     ime_replacement_range, line_end, line_start, next_grapheme, next_word, previous_grapheme,

@@ -6,7 +6,7 @@
 mod input;
 mod view;
 
-pub use view::{PanelFocus, SessionDrag, context_menu_rows};
+pub use view::{SessionDrag, context_menu_rows};
 
 use gpui::{AnyElement, App, Context, FocusHandle, Focusable, ScrollHandle, Window};
 use serde_json::Value;
@@ -194,9 +194,10 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
-        self.caret_blink.reset();
+        self.reset_caret();
     }
 
+    #[doc(hidden)]
     #[must_use]
     pub fn filter_focused(&self) -> bool {
         self.filter_focused
@@ -222,32 +223,14 @@ impl Panel {
     /// holding window focus, active window, collapsed selection and a visible
     /// blink phase. Render-time focus facts are the source of truth, so a
     /// stale filter-focus flag can never keep a caret on screen.
+    #[doc(hidden)]
     #[must_use]
     pub fn caret_paintable(
         &self,
-        focused: bool,
-        window_active: bool,
+        focus: term_ui::CaretFocus,
         selection: Option<(usize, usize)>,
     ) -> bool {
-        term_ui::caret_visible(
-            self.filter_focused && focused,
-            window_active,
-            selection,
-            self.caret_blink.visible(),
-        )
-    }
-
-    /// Selection highlight shows only while the filter is focused in an active
-    /// window; the anchor/cursor data itself is always kept.
-    #[must_use]
-    pub fn visible_selection(
-        field_focused: bool,
-        window_active: bool,
-        selection: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        (field_focused && window_active)
-            .then_some(selection)
-            .flatten()
+        focus.caret_paintable(self.filter_focused, selection, self.caret_blink.visible())
     }
 
     /// Drop stale filter focus after the panel loses focus. Text and selection

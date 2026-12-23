@@ -21,7 +21,6 @@ pub use domain::{
 pub use remote::RemoteMonitorState;
 pub use state::State;
 pub use term_core::monitor::RemoteProcessAction;
-pub use view::PanelFocus;
 pub use view_widgets::context_menu_rows;
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
@@ -196,9 +195,10 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
-        self.caret_blink.reset();
+        self.reset_caret();
     }
 
+    #[doc(hidden)]
     #[must_use]
     pub fn search_focused(&self) -> bool {
         self.search_focused
@@ -224,32 +224,14 @@ impl Panel {
     /// window, collapsed selection and a visible blink phase. Render-time
     /// focus facts are the source of truth, so a stale `search_focused` flag
     /// can never keep a caret on screen.
+    #[doc(hidden)]
     #[must_use]
     pub fn caret_paintable(
         &self,
-        focused: bool,
-        window_active: bool,
+        focus: term_ui::CaretFocus,
         selection: Option<(usize, usize)>,
     ) -> bool {
-        term_ui::caret_visible(
-            self.search_focused && focused,
-            window_active,
-            selection,
-            self.caret_blink.visible(),
-        )
-    }
-
-    /// Selection highlight shows only while the field is focused in an active
-    /// window; the anchor/cursor data itself is always kept.
-    #[must_use]
-    pub fn visible_selection(
-        field_focused: bool,
-        window_active: bool,
-        selection: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        (field_focused && window_active)
-            .then_some(selection)
-            .flatten()
+        focus.caret_paintable(self.search_focused, selection, self.caret_blink.visible())
     }
 
     /// Drop stale search focus after the panel loses focus. Query text and
@@ -263,6 +245,7 @@ impl Panel {
     }
 
     /// Open the search field, focus it and place the caret at the end.
+    #[doc(hidden)]
     pub fn activate_search(&mut self, cx: &mut Context<Self>) {
         self.state.search_open = true;
         self.search_focused = true;
@@ -518,16 +501,5 @@ mod tests {
                 MonitorProcessAction::CopyCommand,
             ]
         );
-    }
-
-    #[test]
-    fn selection_highlight_follows_focus_and_window_activity() {
-        assert_eq!(
-            Panel::visible_selection(true, true, Some((0, 2))),
-            Some((0, 2))
-        );
-        assert_eq!(Panel::visible_selection(false, true, Some((0, 2))), None);
-        assert_eq!(Panel::visible_selection(true, false, Some((0, 2))), None);
-        assert_eq!(Panel::visible_selection(true, true, None), None);
     }
 }

@@ -203,6 +203,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_log_settings_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -243,8 +244,8 @@ impl MetroDialogWindow {
                         .child(create_form_field(div().id("log-path").relative().flex_1().min_w_0().h(px(26.0)).px(px(METRO_INPUT_INSET)), &ui, active == ActiveTextInput::LogPath)
                             .when(active == ActiveTextInput::LogPath, |el| el.child(ime::anchor(cx.entity(), self.focus_handle.clone())))
                             .flex().items_center().overflow_hidden().cursor_text()
-                            .on_click(cx.listener(|this, _, window, dcx| { window.focus(&this.focus_handle, dcx); this.workbench.update(dcx, |wb, wcx| { wb.commit_number_edit(wcx); wb.active_input=ActiveTextInput::LogPath; wb.edit_field=ActiveTextInput::None; wb.log_level_open=false; wcx.notify(); }); }))
-                            .child(wb.interactive_edit_value(ActiveTextInput::LogPath, draft.path.clone(), 0, wb.edit_value_view(self.render_focus, ActiveTextInput::LogPath, &draft.path, if draft.path.is_empty() && active != ActiveTextInput::LogPath { "留空使用默认路径" } else { &draft.path }), self.workbench.clone(), self.focus_handle.clone())))
+                            .on_click(cx.listener(|this, _, window, dcx| { window.focus(&this.focus_handle, dcx); this.workbench.update(dcx, |wb, wcx| { wb.commit_number_edit(wcx); wb.active_input=ActiveTextInput::LogPath; wb.edit_field=ActiveTextInput::None; wb.log_level_open=false; wb.reset_caret(); wcx.notify(); }); }))
+                            .child(wb.interactive_edit_value(ActiveTextInput::LogPath, draft.path.clone(), 0, wb.edit_value_view(focus, ActiveTextInput::LogPath, &draft.path, if draft.path.is_empty() && active != ActiveTextInput::LogPath { "留空使用默认路径" } else { &draft.path }), self.workbench.clone(), self.focus_handle.clone())))
                         .child(create_dialog_secondary_button("log-open-folder", &ui).px(px(0.0)).w(px(26.0)).h(px(26.0)).on_click(cx.listener(|this, _, _, dcx| this.choose_log_directory(dcx))).child(create_icon(IconName::Folder, 15.0, to_hsla(ui.ink)))))
                     .child(hint("Default: ~/.metroterm/logs/metroterm.log")))
                 .child(div().flex().flex_col().gap(px(4.0)).child(label("Log format"))
@@ -255,11 +256,11 @@ impl MetroDialogWindow {
                         .child(if draft.format==LogFormat::Text { "2026-11-25 12:00:00.000 INFO  [app] 应用启动" } else { "{\"time\":\"…\",\"level\":\"INFO\",\"target\":\"app\",\"message\":\"应用启动\"}" })))
                 .child(div().flex().gap(px(10.0))
                     .child(div().flex_1().flex().flex_col().gap(px(4.0)).child(label("File size limit (MB)"))
-                        .child(self.render_dialog_number_input("log-size", 96.0, 26.0, draft.max_size_mb.to_string(), None, draft.max_size_mb==0, draft.max_size_mb>=1024, active==ActiveTextInput::NumberField("log-size"), &ui,
+                        .child(self.render_dialog_number_input(focus, "log-size", 96.0, 26.0, draft.max_size_mb.to_string(), None, draft.max_size_mb==0, draft.max_size_mb>=1024, active==ActiveTextInput::NumberField("log-size"), &ui,
                             |wb, d, wcx| { wb.log_draft.max_size_mb=(wb.log_draft.max_size_mb as i32+d).clamp(0,1024) as u32; wcx.notify(); }, cx))
                         .child(hint("0 disables rotation; maximum 1024 MB.")))
                     .child(div().flex_1().flex().flex_col().gap(px(4.0)).child(label("Retained files"))
-                        .child(self.render_dialog_number_input("log-keep", 96.0, 26.0, draft.keep.to_string(), None, draft.keep==0, draft.keep>=20, active==ActiveTextInput::NumberField("log-keep"), &ui,
+                        .child(self.render_dialog_number_input(focus, "log-keep", 96.0, 26.0, draft.keep.to_string(), None, draft.keep==0, draft.keep>=20, active==ActiveTextInput::NumberField("log-keep"), &ui,
                             |wb, d, wcx| { wb.log_draft.keep=(wb.log_draft.keep as i32+d).clamp(0,20) as u32; wcx.notify(); }, cx))
                         .child(hint("Keep 0–20 rotated files."))))
                 .child(hint("Logs application and session events, not terminal input or output."))
@@ -286,6 +287,7 @@ impl MetroDialogWindow {
     /// opens the existing native menu. The shared select shell is configured per use.
     fn render_font_select(
         &self,
+        focus: CaretFocus,
         ui_font: bool,
         ui: &UiTokens,
         cx: &mut Context<Self>,
@@ -319,7 +321,7 @@ impl MetroDialogWindow {
         } else {
             &text
         };
-        let view = wb.edit_value_view(self.render_focus, field, &text, display);
+        let view = wb.edit_value_view(focus, field, &text, display);
         let edit = wb.interactive_edit_value(
             field,
             text,
@@ -394,6 +396,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_settings_body(
         &self,
+        focus: CaretFocus,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -638,7 +641,7 @@ impl MetroDialogWindow {
                                                     .flex_col()
                                                     .gap(px(5.0))
                                                     .child(label("Terminal font"))
-                                                    .child(self.render_font_select(false, &ui, cx))
+                                                    .child(self.render_font_select(focus, false, &ui, cx))
                                             )
                                             .child(
                                                 div()
@@ -648,7 +651,7 @@ impl MetroDialogWindow {
                                                     .flex_col()
                                                     .gap(px(5.0))
                                                     .child(label("Interface font"))
-                                                    .child(self.render_font_select(true, &ui, cx))
+                                                    .child(self.render_font_select(focus, true, &ui, cx))
                                             ),
                                     )
                                     .child(
@@ -717,6 +720,7 @@ impl MetroDialogWindow {
                                             .min_w_0()
                                             .child(label("Terminal font size"))
                                             .child(self.render_dialog_number_input(
+                                                focus,
                                                 "pref-font-size",
                                                 96.0,
                                                 PREFERENCES_CONTROL_HEIGHT,
@@ -740,7 +744,7 @@ impl MetroDialogWindow {
                                             )),
                                     )
                                     .child(section().flex_1().min_w_0().child(label("UI font size")).child(self.render_dialog_number_input(
-                                "pref-ui-font-size", 96.0, PREFERENCES_CONTROL_HEIGHT,
+                                focus, "pref-ui-font-size", 96.0, PREFERENCES_CONTROL_HEIGHT,
                                 draft.ui_font_size.to_string(), Some("px"),
                                 draft.ui_font_size <= 10, draft.ui_font_size >= 16,
                                 active_input == ActiveTextInput::NumberField("pref-ui-font-size"), &ui,
@@ -756,6 +760,7 @@ impl MetroDialogWindow {
                                                     .child(label("Scrollback lines")),
                                             )
                                             .child(self.render_dialog_number_input(
+                                                focus,
                                                 "pref-scrollback",
                                                 96.0,
                                                 PREFERENCES_CONTROL_HEIGHT,
@@ -910,7 +915,7 @@ impl MetroDialogWindow {
                                                     .on_click(cx.listener(|this, _, window, dcx| this.open_settings_lock_setup(window, dcx))))))
                                         .child(section().flex_1().min_w_0().child(label("Auto lock after idle"))
                                             .when(idle_lock_supported, |el| el.child(self.render_dialog_number_input(
-                                                "pref-lock-idle", 96.0, PREFERENCES_CONTROL_HEIGHT, draft.lock_idle_minutes.to_string(), Some("min"),
+                                                focus, "pref-lock-idle", 96.0, PREFERENCES_CONTROL_HEIGHT, draft.lock_idle_minutes.to_string(), Some("min"),
                                                 draft.lock_idle_minutes == 0, draft.lock_idle_minutes >= 1440,
                                                 active_input == ActiveTextInput::NumberField("pref-lock-idle"), &ui,
                                                 |wb, delta, wcx| { wb.preferences_draft.lock_idle_minutes = (i64::from(wb.preferences_draft.lock_idle_minutes) + i64::from(delta)).clamp(0, 1440) as u32; wcx.notify(); }, cx)))
@@ -957,7 +962,7 @@ impl MetroDialogWindow {
                                                             }; wcx.notify();
                                                         }))))))
                                             .child(section().w(px(120.0)).child(label("Port"))
-                                                .child(self.render_dialog_number_input("pref-mcp-port", 120.0, PREFERENCES_CONTROL_HEIGHT,
+                                                .child(self.render_dialog_number_input(focus, "pref-mcp-port", 120.0, PREFERENCES_CONTROL_HEIGHT,
                                                     draft.mcp.port.to_string(), None, draft.mcp.port <= 1, draft.mcp.port == u16::MAX,
                                                     active_input == ActiveTextInput::NumberField("pref-mcp-port"), &ui,
                                                     |wb, delta, wcx| { wb.preferences_draft.mcp.port = (i32::from(wb.preferences_draft.mcp.port) + delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
@@ -1038,7 +1043,7 @@ impl MetroDialogWindow {
                     }),
             )
             .relative()
-            .when(self.settings_lock_setup, |el| el.child(self.render_settings_lock_overlay(&ui, cx)))
+            .when(self.settings_lock_setup, |el| el.child(self.render_settings_lock_overlay(focus, &ui, cx)))
     }
 }
 

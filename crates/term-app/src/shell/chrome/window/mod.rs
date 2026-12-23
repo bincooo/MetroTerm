@@ -77,12 +77,13 @@ impl Workbench {
     /// The centered Exit confirmation dialog layer, or `None` while hidden.
     pub(in crate::shell) fn exit_dialog_overlay(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         (matches!(self.dialog_state.window_dialog, Some(WindowDialog::Exit))
             && !self.dialog_state.native_confirmation_open)
             .then(|| {
-                self.render_window_dialog(WindowDialog::Exit, cx)
+                self.render_window_dialog(WindowDialog::Exit, focus, cx)
                     .into_any_element()
             })
     }

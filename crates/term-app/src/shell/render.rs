@@ -21,7 +21,7 @@ impl Focusable for Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_focus = CaretFocus::new(&self.focus_handle, window);
+        let focus = CaretFocus::new(&self.focus_handle, window);
         self.update_agent_viewed(window.is_window_active(), window.is_visible(), cx);
         if cfg!(target_os = "linux") && self.requested_decorations != Some(self.native_titlebar) {
             self.requested_decorations = Some(self.native_titlebar);
@@ -45,15 +45,16 @@ impl Render for Workbench {
             }
         }
         if let Some(view) = self.lock_state.lock_view {
-            return self.render_lock_window(view, window, cx).into_any_element();
+            return self
+                .render_lock_window(view, window, focus, cx)
+                .into_any_element();
         }
         let (mono_family, _) = resolve_monospace_font(window);
         self.mono_font_family = mono_family;
         let explorer_dialog_open = self.explorer_panel.read(cx).dialog_open();
         let files_operation_open = self.files_operation_overlay_open(cx);
-        // Ensure clicking into any terminal pane automatically releases panel input capture
+        // Ensure clicking into any terminal or panel releases workbench input capture
         if !self.focus_handle.is_focused(window)
-            && !self.files_panel_focused(window, cx)
             && self.layout.active_modal.is_none()
             && self.active_input != ActiveTextInput::None
         {
@@ -240,7 +241,7 @@ impl Render for Workbench {
                         && !(self.dialog_state.native_confirmation_open
                             && matches!(d, WindowDialog::Close(_) | WindowDialog::CloseTabs))
                 }),
-                |el, dialog| el.child(self.render_window_dialog(dialog, cx)),
+                |el, dialog| el.child(self.render_window_dialog(dialog, focus, cx)),
             )
             .when(
                 self.dialog_state.native_confirmation_open
@@ -275,8 +276,7 @@ impl Render for Workbench {
             .when(files_operation_open, |el| {
                 let theme = self.theme.clone();
                 let status = self.status_message.clone();
-                let focus =
-                    term_files::PanelFocus::new(&self.files_panel.read(cx).focus_handle(), window);
+                let focus = CaretFocus::new(&self.files_panel.read(cx).focus_handle(), window);
                 let overlay = self.files_panel.update(&mut *cx, |panel, pcx| {
                     panel.render_operation_overlay(&theme, &status, focus, pcx)
                 });
@@ -284,10 +284,7 @@ impl Render for Workbench {
             })
             .when(explorer_dialog_open, |el| {
                 let theme = self.theme.clone();
-                let focus = term_explorer::PanelFocus::new(
-                    &self.explorer_panel.read(cx).focus_handle(),
-                    window,
-                );
+                let focus = CaretFocus::new(&self.explorer_panel.read(cx).focus_handle(), window);
                 let overlay = self.explorer_panel.update(&mut *cx, |panel, pcx| {
                     panel.render_dialog_overlay(&theme, focus, pcx)
                 });
@@ -297,9 +294,9 @@ impl Render for Workbench {
                 el.child(self.render_ssh_prompt(cx))
             })
             .when(self.ssh_password_prompt.is_some(), |el| {
-                el.child(self.render_ssh_password_prompt(cx))
+                el.child(self.render_ssh_password_prompt(focus, cx))
             })
-            .children(self.exit_dialog_overlay(cx))
+            .children(self.exit_dialog_overlay(focus, cx))
             // macOS-style crisp `1px` outer window perimeter border (adapts to Dark / Light / Gold)
             .children(self.window_border_overlay(window))
             .when(

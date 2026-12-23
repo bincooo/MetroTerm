@@ -11,33 +11,14 @@ use term_core::{ConnectionProfile, TransportKind};
 use term_i18n::{i18n, i18n_args};
 use term_theme::{MetroMetrics, MetroTheme, UiTokens};
 use term_ui::{
-    EditableTextColors, IconName, create_dialog_danger_button, create_dialog_embedded_titlebar,
-    create_dialog_footer, create_dialog_padded_content, create_dialog_primary_button,
-    create_dialog_secondary_button, create_drag_preview, create_floating_menu_shadows,
-    create_form_field, create_icon, create_ime_anchor, create_menu_row, create_menu_separator,
-    create_panel_filter_bar, create_panel_filter_input, create_positioned_menu_panel,
-    create_scrolling_text_hitbox, render_editable_text, to_hsla, ui_text_size, with_metro_tooltip,
+    CaretFocus, EditableTextColors, IconName, create_dialog_danger_button,
+    create_dialog_embedded_titlebar, create_dialog_footer, create_dialog_padded_content,
+    create_dialog_primary_button, create_dialog_secondary_button, create_drag_preview,
+    create_floating_menu_shadows, create_form_field, create_icon, create_ime_anchor,
+    create_menu_row, create_menu_separator, create_panel_filter_bar, create_panel_filter_input,
+    create_positioned_menu_panel, create_scrolling_text_hitbox, render_editable_text, to_hsla,
+    ui_text_size, with_metro_tooltip,
 };
-
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of `Render::render` so drawing never trusts stale active-field flags.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PanelFocus {
-    /// The panel's focus handle currently holds window focus.
-    pub focused: bool,
-    /// The window is OS-active.
-    pub window_active: bool,
-}
-
-impl PanelFocus {
-    #[must_use]
-    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
-    }
-}
 
 /// Dragged Explorer folder/profile row preview.
 #[derive(Clone)]
@@ -103,7 +84,7 @@ impl Panel {
         &self,
         ui: &UiTokens,
         m: &MetroMetrics,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let field_focused = self.active_field == ActiveField::Filter && panel_focus.focused;
@@ -120,13 +101,8 @@ impl Panel {
             &display,
             field_focused && panel_focus.window_active,
             cursor,
-            Self::visible_selection(field_focused, panel_focus.window_active, selection),
-            self.caret_paintable(
-                ActiveField::Filter,
-                panel_focus.focused,
-                panel_focus.window_active,
-                selection,
-            ),
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(ActiveField::Filter, panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -171,6 +147,7 @@ impl Panel {
                 drag_entity.update(app, |panel, cx| {
                     if panel.edit_dragging && panel.active_field == ActiveField::Filter {
                         panel.edit_cursor = pos.min(panel.state.filter.len());
+                        panel.reset_caret();
                         cx.notify();
                     }
                 });
@@ -633,7 +610,7 @@ impl Panel {
     pub fn render_dialog_overlay(
         &self,
         theme: &MetroTheme,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = theme.ui;
@@ -699,13 +676,8 @@ impl Panel {
             &text,
             field_focused && panel_focus.window_active,
             cursor,
-            Self::visible_selection(field_focused, panel_focus.window_active, selection),
-            self.caret_paintable(
-                ActiveField::DialogName,
-                panel_focus.focused,
-                panel_focus.window_active,
-                selection,
-            ),
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(ActiveField::DialogName, panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -750,6 +722,7 @@ impl Panel {
                 drag_entity.update(app, |panel, cx| {
                     if panel.edit_dragging && panel.active_field == ActiveField::DialogName {
                         panel.edit_cursor = pos.min(panel.state.name_draft.len());
+                        panel.reset_caret();
                         cx.notify();
                     }
                 });
@@ -870,7 +843,7 @@ impl Render for Panel {
         let theme = self.host.theme(&*cx);
         let ui = theme.ui;
         let m = theme.metrics;
-        let focus = PanelFocus::new(&self.focus_handle, window);
+        let focus = CaretFocus::new(&self.focus_handle, window);
         let filtered = self.state.tree.filter_profiles(&self.state.filter);
         let active_ids = self.host.active_profile_ids(&*cx);
         let filter_bar = self.render_filter_bar(&ui, &m, focus, cx);

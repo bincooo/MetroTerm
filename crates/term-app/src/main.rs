@@ -98,9 +98,7 @@ fn main() -> Result<()> {
             let view = cx.new(|vcx| Workbench::new(MetroThemeMode::Dark, true, vcx));
             view.update(cx, |workbench, vcx| {
                 workbench.observe_popup_parent(window, vcx);
-                workbench.observe_panel_focus(window, vcx);
-                workbench.observe_session_panel_focus(window, vcx);
-                workbench.observe_monitor_focus(window, vcx);
+                workbench.observe_panel_focuses(window, vcx);
             });
             let weak_view = view.downgrade();
             window.on_window_should_close(cx, move |window, cx| {

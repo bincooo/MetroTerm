@@ -138,7 +138,6 @@ impl MetroDialogWindow {
             focus_probes: Rc::new(RefCell::new(HashMap::new())),
             modal,
             focus_handle: cx.focus_handle(),
-            render_focus: CaretFocus::default(),
             scroll_handle: ScrollHandle::new(),
             snippet_add_open: false,
             hovered_stepper: None,
@@ -493,7 +492,7 @@ impl Focusable for MetroDialogWindow {
 
 impl Render for MetroDialogWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.render_focus = CaretFocus::new(&self.focus_handle, window);
+        let focus = CaretFocus::new(&self.focus_handle, window);
         let (ui, m, accent) = {
             let wb = self.workbench.read(cx);
             (wb.theme.ui, wb.theme.metrics, wb.active_accent())
@@ -546,19 +545,29 @@ impl Render for MetroDialogWindow {
         };
 
         let body: AnyElement = match self.modal {
-            ActiveModal::CommandPalette => self.render_command_palette_body(cx).into_any_element(),
+            ActiveModal::CommandPalette => self
+                .render_command_palette_body(focus, cx)
+                .into_any_element(),
             ActiveModal::FocusMode => self.render_focus_settings(cx).into_any_element(),
-            ActiveModal::NewSession => self.render_new_session_body(cx).into_any_element(),
-            ActiveModal::Settings => self.render_settings_body(window, cx).into_any_element(),
-            ActiveModal::LogSettings => self.render_log_settings_body(cx).into_any_element(),
-            ActiveModal::ProxySettings => self.render_global_proxy_body(cx).into_any_element(),
-            ActiveModal::Tunnels => {
-                term_tunnel::render_tunnel_dialog_body(self, cx).into_any_element()
+            ActiveModal::NewSession => self.render_new_session_body(focus, cx).into_any_element(),
+            ActiveModal::Settings => self
+                .render_settings_body(focus, window, cx)
+                .into_any_element(),
+            ActiveModal::LogSettings => self.render_log_settings_body(focus, cx).into_any_element(),
+            ActiveModal::ProxySettings => {
+                self.render_global_proxy_body(focus, cx).into_any_element()
             }
-            ActiveModal::Snippets => self.render_snippets_dialog_body(cx).into_any_element(),
+            ActiveModal::Tunnels => {
+                term_tunnel::render_tunnel_dialog_body(self, focus, cx).into_any_element()
+            }
+            ActiveModal::Snippets => self
+                .render_snippets_dialog_body(focus, cx)
+                .into_any_element(),
             ActiveModal::About => self.render_about_dialog_body(&ui, cx).into_any_element(),
             ActiveModal::McpApproval => self.render_mcp_approval_body(&ui, cx).into_any_element(),
-            ActiveModal::JumpHost => self.render_jump_host_body(&ui, cx).into_any_element(),
+            ActiveModal::JumpHost => self
+                .render_jump_host_body(focus, &ui, cx)
+                .into_any_element(),
         };
 
         let custom_chrome = Self::uses_custom_chrome(window.window_decorations());

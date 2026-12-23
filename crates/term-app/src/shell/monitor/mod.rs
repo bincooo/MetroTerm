@@ -129,7 +129,11 @@ impl Workbench {
     /// Watch the Monitor panel's focus so its stale search-focus flag is
     /// cleared when the panel loses window focus or the window loses OS
     /// focus. Query text and selection data survive the blur.
-    pub fn observe_monitor_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn observe_monitor_focus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focus_handle = self.monitor_panel.read(cx).focus_handle();
         cx.on_blur(&focus_handle, window, |this, _window, cx| {
             this.clear_monitor_field(cx);

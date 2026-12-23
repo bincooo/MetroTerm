@@ -10,31 +10,11 @@ use gpui::{
 use term_i18n::{i18n, i18n_args};
 use term_theme::{ColorRgba, MetroThemeMode, UiTokens};
 use term_ui::{
-    EditableTextColors, IconName, create_drag_preview, create_icon, create_ime_anchor,
+    CaretFocus, EditableTextColors, IconName, create_drag_preview, create_icon, create_ime_anchor,
     create_menu_row, create_menu_separator, create_panel_filter_bar, create_panel_filter_indicator,
     create_panel_filter_input, create_positioned_menu_panel, create_scrolling_text_hitbox,
     render_editable_text, shimmer_text, to_hsla, ui_text_size, with_metro_table_tooltip,
 };
-
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of `Render::render` so drawing never trusts a stale filter-focus flag.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PanelFocus {
-    /// The panel's focus handle currently holds window focus.
-    pub focused: bool,
-    /// The window is OS-active.
-    pub window_active: bool,
-}
-
-impl PanelFocus {
-    #[must_use]
-    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
-    }
-}
 
 /// Dragged Session list row preview.
 #[derive(Clone)]
@@ -110,7 +90,7 @@ impl Panel {
     fn render_filter_bar(
         &self,
         ui: &UiTokens,
-        panel_focus: PanelFocus,
+        panel_focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let field_focused = self.filter_focused && panel_focus.focused;
@@ -127,8 +107,8 @@ impl Panel {
             &display,
             field_focused && panel_focus.window_active,
             cursor,
-            Self::visible_selection(field_focused, panel_focus.window_active, selection),
-            self.caret_paintable(panel_focus.focused, panel_focus.window_active, selection),
+            term_ui::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(panel_focus, selection),
             EditableTextColors {
                 text: to_hsla(ui.ink),
                 caret: to_hsla(ui.caret),
@@ -474,7 +454,7 @@ impl Render for Panel {
         let theme = self.host.theme(&*cx);
         let ui = theme.ui;
         let m = theme.metrics;
-        let focus = PanelFocus::new(&self.focus_handle, window);
+        let focus = CaretFocus::new(&self.focus_handle, window);
         let active_id = self.host.active_tab_id(&*cx);
         let q = self.state.filter.trim().to_lowercase();
         let tabs: Vec<SessionTabView> = self

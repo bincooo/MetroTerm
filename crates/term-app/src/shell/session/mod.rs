@@ -175,7 +175,11 @@ impl Workbench {
     /// Watch the Session panel's focus so its stale filter-focus flag is
     /// cleared when the panel loses window focus or the window loses OS
     /// focus. Text and selection data survive the blur.
-    pub fn observe_session_panel_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn observe_session_focus(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focus_handle = self.session_panel.read(cx).focus_handle();
         cx.on_blur(&focus_handle, window, |this, _window, cx| {
             this.clear_session_field(cx);

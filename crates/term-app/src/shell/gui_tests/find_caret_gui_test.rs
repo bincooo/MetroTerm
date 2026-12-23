@@ -1,22 +1,8 @@
 //! X11 regression: the terminal find-bar caret is driven by the single global
 //! 530ms tick, resets on activity and hides on blur, independent of the
 //! terminal cursor's own blink setting.
+use super::caret_support::{CaretPhaseState, key_text};
 use super::*;
-use gpui::{InputEvent, Keystroke};
-
-fn key(window: &mut Window, cx: &mut App, name: &'static str, text: Option<&str>) {
-    let mut keystroke = Keystroke::parse(name).expect("test keystroke");
-    keystroke.key_char = text.map(str::to_owned);
-    window.dispatch_event(
-        KeyDownEvent {
-            keystroke,
-            is_held: false,
-            prefer_character_input: false,
-        }
-        .to_platform_input(),
-        cx,
-    );
-}
 
 /// The find-bar caret is painted only while the find bar is open and focused,
 /// the window is OS-active, the selection is collapsed and the blink phase is
@@ -26,17 +12,7 @@ fn find_caret_painted(wb: &Workbench, cx: &App, window: &Window) -> bool {
         return false;
     };
     let view = tab.primary_view.read(cx);
-    view.find_caret_paintable(
-        view.focus_handle.is_focused(window),
-        window.is_window_active(),
-    )
-}
-
-#[derive(Default)]
-struct FindCaretState {
-    phase: u8,
-    query: String,
-    selection: (usize, usize),
+    view.find_caret_paintable(CaretFocus::new(&view.focus_handle, window))
 }
 
 #[test]
@@ -61,7 +37,7 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
             });
             wb
         },
-        FindCaretState::default(),
+        CaretPhaseState::default(),
         "timed out waiting for find caret GUI phases".to_owned(),
         Some(Box::new(|state| u32::from(state.phase))),
         move |state, app, handle| {
@@ -79,7 +55,7 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                         // an activity event, so the caret shows immediately.
                         let focus = view.read(cx).focus_handle.clone();
                         window.focus(&focus, cx);
-                        key(window, cx, "ctrl-f", None);
+                        key_text(window, cx, "ctrl-f", None);
                         if !view.read(cx).find_open {
                             return Err("Ctrl+F did not open the find bar".into());
                         }
@@ -88,7 +64,10 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                         }
                         // The render-time truth source also gates on window
                         // activation: an OS-inactive window never paints it.
-                        if view.read(cx).find_caret_paintable(true, false) {
+                        if view.read(cx).find_caret_paintable(CaretFocus {
+                            focused: true,
+                            window_active: false,
+                        }) {
                             return Err("inactive window still painted the find caret".into());
                         }
                         state.phase = 1;
@@ -104,7 +83,7 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                     }
                     2 => {
                         // Typing while the caret is hidden surfaces it again.
-                        key(window, cx, "n", Some("n"));
+                        key_text(window, cx, "n", Some("n"));
                         let query = wb
                             .tabs
                             .last()
@@ -116,14 +95,14 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                         if !find_caret_painted(wb, cx, window) {
                             return Err("activity did not reset the find caret to visible".into());
                         }
-                        state.query = query;
+                        state.typed = query;
                         state.phase = 3;
                         Ok(false)
                     }
                     3 => {
                         // A non-empty selection suppresses the caret but keeps
                         // the selection data.
-                        key(window, cx, "shift-left", None);
+                        key_text(window, cx, "shift-left", None);
                         let tab = wb.tabs.last().expect("terminal tab");
                         let view = tab.primary_view.read(cx);
                         let selection = view.find_selection();
@@ -135,8 +114,7 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                         }
                         let highlight =
                             Some((selection.0.min(selection.1), selection.0.max(selection.1)));
-                        if TerminalView::visible_find_selection(true, true, highlight) != highlight
-                        {
+                        if term_ui::visible_selection(true, true, highlight) != highlight {
                             return Err("focused find selection highlight was not shown".into());
                         }
                         state.selection = selection;
@@ -162,7 +140,7 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                                 "blur closed the find bar instead of hiding its caret".into()
                             );
                         }
-                        if read.find_query != state.query {
+                        if read.find_query != state.typed {
                             return Err("blur lost the find query text".into());
                         }
                         if read.find_selection() != state.selection {
@@ -176,14 +154,14 @@ fn terminal_find_caret_blinks_resets_on_activity_and_hides_on_blur() {
                             state.selection.0.min(state.selection.1),
                             state.selection.0.max(state.selection.1),
                         ));
-                        if TerminalView::visible_find_selection(false, true, highlight).is_some() {
+                        if term_ui::visible_selection(false, true, highlight).is_some() {
                             return Err("blurred find bar still highlighted its selection".into());
                         }
                         // Refocusing restores the highlight; collapsing the
                         // selection surfaces the caret immediately.
                         let focus = read.focus_handle.clone();
                         window.focus(&focus, cx);
-                        key(window, cx, "right", None);
+                        key_text(window, cx, "right", None);
                         let view_read = view.read(cx);
                         if view_read.find_selection().0 != view_read.find_selection().1 {
                             return Err("right arrow did not collapse the find selection".into());

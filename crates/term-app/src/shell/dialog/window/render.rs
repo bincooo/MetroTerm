@@ -6,6 +6,7 @@ impl MetroDialogWindow {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::shell) fn render_dialog_number_input(
         &self,
+        focus: CaretFocus,
         id_base: &'static str,
         width_px: f32,
         height_px: f32,
@@ -26,7 +27,6 @@ impl MetroDialogWindow {
         let scrollback_probe = self.scrollback_number_bounds.clone();
 
         let wb = self.workbench.read(cx);
-        let focus = self.render_focus;
         let (value_before, value_after, value_selected) =
             wb.number_display_parts(id_base, value_text, is_focused);
         let field_focused = wb.field_focused(focus, ActiveTextInput::NumberField(id_base));
@@ -146,7 +146,11 @@ impl MetroDialogWindow {
                             term_ui::render_number_value(
                                 value_before,
                                 value_after,
-                                Workbench::visible_selection(focus, field_focused, value_selected),
+                                term_ui::visible_selection(
+                                    field_focused,
+                                    focus.window_active,
+                                    value_selected,
+                                ),
                                 caret_visible,
                                 text_col,
                                 to_hsla(ui.caret),
@@ -247,6 +251,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_command_palette_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -306,7 +311,7 @@ impl MetroDialogWindow {
                                     query_raw.clone(),
                                     0,
                                     wb.edit_value_view(
-                                        self.render_focus,
+                                        focus,
                                         ActiveTextInput::PaletteSearch,
                                         &query_raw,
                                         if query_raw.is_empty() && !is_search_focused {

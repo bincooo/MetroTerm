@@ -113,17 +113,20 @@ impl MetroDialogWindow {
     // Shared compact text-field shell; the workbench retains editing and IME state.
     pub(in crate::shell) fn session_text_field(
         &self,
+        focus: CaretFocus,
         id: &'static str,
         field: ActiveTextInput,
         value: String,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        self.session_text_field_with_placeholder(id, field, value, "", ui, cx)
+        self.session_text_field_with_placeholder(focus, id, field, value, "", ui, cx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::shell) fn session_text_field_with_placeholder(
         &self,
+        focus: CaretFocus,
         id: &'static str,
         field: ActiveTextInput,
         value: String,
@@ -132,7 +135,6 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let focus = self.render_focus;
         let active = wb.active_input == field;
         create_form_text_input(id, ui, active)
             .when(active, |el| {
@@ -173,6 +175,7 @@ impl MetroDialogWindow {
     /// uses the login shell.
     fn local_shell_field(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -180,6 +183,7 @@ impl MetroDialogWindow {
         let open = self.session_popup == Some(SessionPopup::Shell);
         let value = wb.draft_state.draft_session_host.clone();
         self.session_text_field_with_placeholder(
+            focus,
             "ns-host",
             ActiveTextInput::NewSessionHost,
             value,
@@ -217,11 +221,17 @@ impl MetroDialogWindow {
     /// Editable TERM value with an embedded dropdown: typing picks a custom
     /// terminal type, the trailing chevron lists common ones. Empty uses the
     /// built-in `xterm-256color` default.
-    fn term_field(&self, ui: &UiTokens, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn term_field(
+        &self,
+        focus: CaretFocus,
+        ui: &UiTokens,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
         let open = self.session_popup == Some(SessionPopup::Term);
         let value = wb.draft_state.draft_session_term.clone();
         self.session_text_field_with_placeholder(
+            focus,
             "ns-term",
             ActiveTextInput::NewSessionTerm,
             value,
@@ -357,10 +367,12 @@ impl MetroDialogWindow {
     /// Masked password input for the connection form's password authentication.
     fn ssh_password_field(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         self.masked_secret_field(
+            focus,
             "ns-password",
             "ns-password-eye",
             ActiveTextInput::NewSessionPassword,
@@ -373,10 +385,12 @@ impl MetroDialogWindow {
     /// Masked password input for the custom jump-host popup.
     fn jump_password_field(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         self.masked_secret_field(
+            focus,
             "ns-jump-password",
             "ns-jump-password-eye",
             ActiveTextInput::JumpHostPassword,
@@ -388,8 +402,10 @@ impl MetroDialogWindow {
 
     /// A masked password field with a show/hide eye toggle. The secret lives in
     /// the workbench draft for `field` and is never persisted here.
+    #[allow(clippy::too_many_arguments)]
     fn masked_secret_field(
         &self,
+        focus: CaretFocus,
         id: &'static str,
         eye_id: &'static str,
         field: ActiveTextInput,
@@ -398,7 +414,6 @@ impl MetroDialogWindow {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let focus = self.render_focus;
         let active = wb.active_input == field;
         let field_focused = wb.field_focused(focus, field);
         let value = wb.ime_text_for(field, &*cx).unwrap_or_default();
@@ -456,7 +471,11 @@ impl MetroDialogWindow {
                         render_form_text(
                             mask,
                             masked_cursor,
-                            Workbench::visible_selection(focus, field_focused, selection),
+                            term_ui::visible_selection(
+                                field_focused,
+                                focus.window_active,
+                                selection,
+                            ),
                             caret_visible,
                             to_hsla(ui.ink),
                             to_hsla(ui.caret),
@@ -716,6 +735,7 @@ impl MetroDialogWindow {
     /// the fields it implies, then Cancel / Add.
     pub(in crate::shell) fn render_jump_host_body(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -742,6 +762,7 @@ impl MetroDialogWindow {
                             .gap(px(4.0))
                             .child(label("User"))
                             .child(self.session_text_field(
+                                focus,
                                 "ns-jump-user",
                                 ActiveTextInput::JumpHostUser,
                                 user,
@@ -763,6 +784,7 @@ impl MetroDialogWindow {
                                     .gap(px(4.0))
                                     .child(label("Host"))
                                     .child(self.session_text_field_with_placeholder(
+                                        focus,
                                         "ns-jump-host",
                                         ActiveTextInput::JumpHostHost,
                                         host,
@@ -780,6 +802,7 @@ impl MetroDialogWindow {
                                     .gap(px(4.0))
                                     .child(label("Port"))
                                     .child(self.session_text_field_with_placeholder(
+                                        focus,
                                         "ns-jump-port",
                                         ActiveTextInput::JumpHostPort,
                                         port,
@@ -806,7 +829,7 @@ impl MetroDialogWindow {
                             ))
                             .when(auth == SshAuthPreference::Password, |el| {
                                 el.child(label("Password"))
-                                    .child(self.jump_password_field(ui, cx))
+                                    .child(self.jump_password_field(focus, ui, cx))
                             })
                             .when(
                                 matches!(
@@ -821,6 +844,7 @@ impl MetroDialogWindow {
                                             .gap(px(4.0))
                                             .child(label("Private key file"))
                                             .child(self.session_text_field_with_placeholder(
+                                                focus,
                                                 "ns-jump-key-path",
                                                 ActiveTextInput::JumpHostIdentityFile,
                                                 identity_file,
@@ -984,6 +1008,7 @@ impl MetroDialogWindow {
     /// "via proxy" variants of the new-session dialog.
     fn render_proxy_credentials_fields(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -1011,6 +1036,7 @@ impl MetroDialogWindow {
                             .gap(px(4.0))
                             .child(create_form_label(i18n("Proxy host"), ui))
                             .child(self.session_text_field(
+                                focus,
                                 "ns-proxy-host",
                                 ActiveTextInput::NewSessionProxyHost,
                                 proxy_host.clone(),
@@ -1029,6 +1055,7 @@ impl MetroDialogWindow {
                             .gap(px(4.0))
                             .child(create_form_label(i18n("Proxy port"), ui))
                             .child(self.render_dialog_number_input(
+                                focus,
                                 "ns-proxy-port",
                                 120.0,
                                 METRO_COMPACT_FORM_HEIGHT,
@@ -1063,6 +1090,7 @@ impl MetroDialogWindow {
                             .gap(px(4.0))
                             .child(create_form_label(i18n("Proxy username (optional)"), ui))
                             .child(self.session_text_field(
+                                focus,
                                 "ns-proxy-user",
                                 ActiveTextInput::NewSessionProxyUser,
                                 proxy_username.clone(),
@@ -1078,7 +1106,7 @@ impl MetroDialogWindow {
                             .flex_col()
                             .gap(px(4.0))
                             .child(create_form_label(i18n("Proxy password (optional)"), ui))
-                            .child(self.proxy_test_password_field(ui, cx)),
+                            .child(self.proxy_test_password_field(focus, ui, cx)),
                     ),
             )
             .child(
@@ -1111,6 +1139,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_new_session_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -1198,7 +1227,7 @@ impl MetroDialogWindow {
                             })).child(choice.badge())
                     })))
                     .child(create_form_section().child(create_form_label(i18n("Label"), &ui))
-                        .child(self.session_text_field("ns-name", ActiveTextInput::NewSessionName, draft_name.clone(), &ui, cx)))
+                        .child(self.session_text_field(focus, "ns-name", ActiveTextInput::NewSessionName, draft_name.clone(), &ui, cx)))
                     .child(create_form_section()
                         .child(div().flex().gap(px(10.0)).items_start()
                             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
@@ -1208,14 +1237,14 @@ impl MetroDialogWindow {
                                 .child(div().relative().flex().flex_1().min_w_0()
                                     .when(tk == TransportKind::Local, |el| el.child(canvas(move |bounds, _, _| shell_probe.set(Some(bounds)), |_, (), _, _| {}).absolute().top_0().left_0().size_full()))
                                     .child(if tk == TransportKind::Local {
-                                        self.local_shell_field(&ui, cx)
+                                        self.local_shell_field(focus, &ui, cx)
                                     } else {
-                                        self.session_text_field("ns-host", ActiveTextInput::NewSessionHost, draft_host.clone(), &ui, cx)
+                                        self.session_text_field(focus, "ns-host", ActiveTextInput::NewSessionHost, draft_host.clone(), &ui, cx)
                                     }.flex_1())))
                             .when(matches!(tk, TransportKind::Ssh | TransportKind::Telnet | TransportKind::RawTcp), |el| el.child(
                                 div().w(px(120.0)).flex().flex_col().gap(px(4.0))
                                     .child(create_form_label(i18n("Port"), &ui))
-                                    .child(self.render_dialog_number_input("ns-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
+                                    .child(self.render_dialog_number_input(focus, "ns-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
                                         draft_port.to_string(), None, draft_port <= 1, draft_port == u16::MAX,
                                         active == ActiveTextInput::NumberField("ns-port"), &ui,
                                         |wb, delta, wcx| { wb.draft_state.draft_session_port = (i32::from(wb.draft_state.draft_session_port)+delta).clamp(1, i32::from(u16::MAX)) as u16; wcx.notify(); }, cx))))
@@ -1225,7 +1254,7 @@ impl MetroDialogWindow {
                         .child(create_form_label(i18n("TERM"), &ui))
                         .child(div().relative().flex().items_center()
                             .child(canvas(move |bounds, _, _| term_probe.set(Some(bounds)), |_, (), _, _| {}).absolute().top_0().left_0().size_full())
-                            .child(self.term_field(&ui, cx).flex_1()))
+                            .child(self.term_field(focus, &ui, cx).flex_1()))
                         .child(create_form_hint(i18n("Terminal type passed as TERM; leave blank for xterm-256color. Type a value or choose one."), &ui))))
                     .when(tk == TransportKind::Serial, |el| el.child(create_form_section()
                         .child(create_dialog_secondary_button("ns-scan-serial", &ui)
@@ -1240,7 +1269,7 @@ impl MetroDialogWindow {
                         }))))
                     .when(tk == TransportKind::Serial, |el| el.child(create_form_section()
                         .child(create_form_label(i18n("Baud rate"), &ui))
-                        .child(self.render_dialog_number_input("ns-baud", 120.0, METRO_COMPACT_FORM_HEIGHT,
+                        .child(self.render_dialog_number_input(focus, "ns-baud", 120.0, METRO_COMPACT_FORM_HEIGHT,
                             serial.baud_rate.to_string(), None, serial.baud_rate <= 1, serial.baud_rate >= 4_000_000,
                             active == ActiveTextInput::NumberField("ns-baud"), &ui,
                             |wb, delta, wcx| { wb.draft_state.draft_serial.baud_rate = (i64::from(wb.draft_state.draft_serial.baud_rate) + i64::from(delta) * 1200).clamp(1, 4_000_000) as u32; wcx.notify(); }, cx))))
@@ -1272,7 +1301,7 @@ impl MetroDialogWindow {
                         .child(div().flex().gap(px(10.0)).items_start()
                             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
                                 .child(create_form_label(i18n("Username"), &ui))
-                                .child(self.session_text_field("ns-user", ActiveTextInput::NewSessionUser, draft_user.clone(), &ui, cx)))
+                                .child(self.session_text_field(focus, "ns-user", ActiveTextInput::NewSessionUser, draft_user.clone(), &ui, cx)))
                             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(4.0))
                                 .child(create_form_label(i18n("Authentication"), &ui))
                                 .child(self.select_field(
@@ -1286,10 +1315,11 @@ impl MetroDialogWindow {
                                 ))))
                         .when(draft_ssh_auth == SshAuthPreference::Password, |el| el
                             .child(create_form_label(i18n("Password"), &ui))
-                            .child(self.ssh_password_field(&ui, cx)))
+                            .child(self.ssh_password_field(focus, &ui, cx)))
                         .when(matches!(draft_ssh_auth, SshAuthPreference::Auto | SshAuthPreference::PrivateKey), |el| el
                             .child(create_form_label(i18n("Private key file"), &ui))
                             .child(self.session_text_field_with_placeholder(
+                                focus,
                                 "ns-key-path",
                                 ActiveTextInput::NewSessionIdentityFile,
                                 draft_identity_file,
@@ -1318,7 +1348,7 @@ impl MetroDialogWindow {
                     .when(tk == TransportKind::Ssh && proxy_kind == ProxyKind::JumpHost, |el| el
                         .child(self.render_jump_hosts_section(&ui, cx)))
                     .when(tk == TransportKind::Ssh && matches!(proxy_kind, ProxyKind::Socks5 | ProxyKind::HttpConnect), |el| el
-                        .child(self.render_proxy_credentials_fields(&ui, cx)))
+                        .child(self.render_proxy_credentials_fields(focus, &ui, cx)))
                     .when(tk == TransportKind::Ssh && proxy_kind == ProxyKind::Global, |el| el
                         .child(create_form_section()
                             .child(create_dialog_secondary_button("ns-proxy-test", &ui)
@@ -1337,7 +1367,7 @@ impl MetroDialogWindow {
                             }))).child(label))))
                         .child(create_form_hint(i18n(if proxy_kind == ProxyKind::Global { "Global proxy credentials are read from the system credential store. Credentials are plaintext to the proxy; destination DNS is resolved there." } else { "Proxy password is requested per connection and is not saved. Credentials are plaintext to the proxy; destination DNS is resolved there." }), &ui))))
                     .when(matches!(tk, TransportKind::Telnet | TransportKind::RawTcp) && matches!(proxy_kind, ProxyKind::Socks5 | ProxyKind::HttpConnect), |el| el
-                        .child(self.render_proxy_credentials_fields(&ui, cx)))
+                        .child(self.render_proxy_credentials_fields(focus, &ui, cx)))
                     .when(matches!(tk, TransportKind::Telnet | TransportKind::RawTcp) && proxy_kind == ProxyKind::Global, |el| el
                         .child(create_form_section()
                             .child(create_dialog_secondary_button("ns-proxy-test", &ui)
@@ -1346,10 +1376,10 @@ impl MetroDialogWindow {
                             .when(!proxy_test_message.is_empty(), |el| el.child(create_form_hint(proxy_test_message.clone(), &ui)))))
                     .when(editing_defaults && tk != TransportKind::Local, |el| el.child(create_form_section()
                         .child(create_form_label(i18n("Default local shell"), &ui))
-                        .child(self.session_text_field("ns-default-shell", ActiveTextInput::NewSessionDefaultShell, draft_default_shell, &ui, cx))))
+                        .child(self.session_text_field(focus, "ns-default-shell", ActiveTextInput::NewSessionDefaultShell, draft_default_shell, &ui, cx))))
                     .when(editing_defaults && tk != TransportKind::Ssh, |el| el.child(create_form_section()
                         .child(create_form_label(i18n("Default SSH port"), &ui))
-                        .child(self.render_dialog_number_input("ns-default-ssh-port", 96.0, METRO_COMPACT_FORM_HEIGHT,
+                        .child(self.render_dialog_number_input(focus, "ns-default-ssh-port", 96.0, METRO_COMPACT_FORM_HEIGHT,
                             draft_default_ssh_port.to_string(), None, draft_default_ssh_port <= 1, draft_default_ssh_port == u16::MAX,
                             active == ActiveTextInput::NumberField("ns-default-ssh-port"), &ui,
                             |wb, delta, wcx| { wb.draft_state.draft_default_ssh_port = (i32::from(wb.draft_state.draft_default_ssh_port) + delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))

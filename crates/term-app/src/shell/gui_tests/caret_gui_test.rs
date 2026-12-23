@@ -1,6 +1,6 @@
 //! X11 regression: dialog input caret blinks, resets on activity and hides on blur.
+use super::caret_support::{CaretPhaseState, click, key};
 use super::*;
-use gpui::{InputEvent, MouseUpEvent};
 
 struct CaretProbe {
     workbench: Entity<Workbench>,
@@ -52,45 +52,6 @@ impl Render for CaretProbe {
     }
 }
 
-fn click(window: &mut Window, cx: &mut App, position: gpui::Point<gpui::Pixels>) {
-    window.dispatch_event(
-        MouseDownEvent {
-            button: MouseButton::Left,
-            position,
-            click_count: 1,
-            ..Default::default()
-        }
-        .to_platform_input(),
-        cx,
-    );
-    window.dispatch_event(
-        MouseUpEvent {
-            button: MouseButton::Left,
-            position,
-            click_count: 1,
-            ..Default::default()
-        }
-        .to_platform_input(),
-        cx,
-    );
-}
-
-fn key(window: &mut Window, cx: &mut App, name: &'static str) {
-    let mut keystroke = gpui::Keystroke::parse(name).unwrap();
-    if name == "x" {
-        keystroke.key_char = Some("x".into());
-    }
-    window.dispatch_event(
-        KeyDownEvent {
-            keystroke,
-            is_held: false,
-            prefer_character_input: false,
-        }
-        .to_platform_input(),
-        cx,
-    );
-}
-
 fn caret_painted(
     wb: &Workbench,
     focus: &FocusHandle,
@@ -100,13 +61,6 @@ fn caret_painted(
     let (anchor, cursor) = wb.edit_selection(field, &wb.draft_state.draft_session_name);
     let selection = (anchor != cursor).then_some((anchor.min(cursor), anchor.max(cursor)));
     wb.caret_paintable(CaretFocus::new(focus, window), field, selection)
-}
-
-#[derive(Default)]
-struct CaretState {
-    phase: u8,
-    typed: String,
-    selection: (usize, usize),
 }
 
 #[test]
@@ -142,7 +96,7 @@ fn dialog_input_caret_blinks_resets_on_activity_and_hides_on_blur() {
                 }
             })
         },
-        CaretState::default(),
+        CaretPhaseState::default(),
         "timed out waiting for caret GUI phases".to_owned(),
         None,
         move |state, app, handle| {

@@ -68,24 +68,11 @@ impl Workbench {
         field: ActiveTextInput,
         selection: Option<(usize, usize)>,
     ) -> bool {
-        term_ui::caret_visible(
-            self.field_focused(focus, field),
-            focus.window_active,
+        focus.caret_paintable(
+            self.active_input == field,
             selection,
             self.input_caret.visible(),
         )
-    }
-
-    /// Selection highlight shows only while the field is focused in an active
-    /// window; the anchor/cursor data itself is always kept.
-    pub(in crate::shell) fn visible_selection(
-        focus: CaretFocus,
-        field_focused: bool,
-        selection: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        (field_focused && focus.window_active)
-            .then_some(selection)
-            .flatten()
     }
 
     pub(in crate::shell) fn number_value_text(&self, field: &str) -> String {
@@ -311,7 +298,7 @@ impl Workbench {
             display,
             field_focused && focus.window_active,
             cursor,
-            Self::visible_selection(focus, field_focused, selection),
+            term_ui::visible_selection(field_focused, focus.window_active, selection),
             self.caret_paintable(focus, field, selection),
             term_ui::EditableTextColors {
                 text: to_hsla(ui.ink),

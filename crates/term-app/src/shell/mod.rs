@@ -106,7 +106,7 @@ use term_terminal::{
 };
 use term_theme::{ColorRgba, MetroTheme, MetroThemeMode, TerminalScheme, UiTokens};
 use term_ui::{
-    IconName, METRO_COMPACT_FORM_HEIGHT, METRO_INPUT_ICON_GAP, METRO_INPUT_INSET,
+    CaretFocus, IconName, METRO_COMPACT_FORM_HEIGHT, METRO_INPUT_ICON_GAP, METRO_INPUT_INSET,
     METRO_MENU_ROW_HEIGHT, METRO_MENU_SEPARATOR_HEIGHT, METRO_SELECT_GAP, PASSWORD_MASK,
     SelectScrollState, create_checkbox, create_dialog_body, create_dialog_content,
     create_dialog_danger_button, create_dialog_embedded_titlebar, create_dialog_footer,
@@ -255,24 +255,6 @@ impl Render for JumpHopDrag {
                 &self.ui,
             ))
             .into_any_element()
-    }
-}
-
-/// Render-time focus facts for caret and selection painting. Captured at the
-/// top of each window's `Render::render` so drawing never trusts stale
-/// active-input flags alone.
-#[derive(Clone, Copy, Debug, Default)]
-pub(in crate::shell) struct CaretFocus {
-    pub focused: bool,
-    pub window_active: bool,
-}
-
-impl CaretFocus {
-    pub(in crate::shell) fn new(handle: &FocusHandle, window: &Window) -> Self {
-        Self {
-            focused: handle.is_focused(window),
-            window_active: window.is_window_active(),
-        }
     }
 }
 
@@ -1208,8 +1190,6 @@ pub struct Workbench {
     text_viewports: RefCell<HashMap<ActiveTextInput, term_ui::TextViewport>>,
     /// Shared input caret blink phase, advanced by the global 530ms tick.
     input_caret: term_ui::CaretBlink,
-    /// Focus facts of the main window for the render pass in progress.
-    render_focus: CaretFocus,
     hovered_scrollbar: Option<ScrollbarId>,
     native_workbench_popup_open: bool,
     pub(in crate::shell) tunnels_panel: Entity<term_tunnel::Panel>,
@@ -1353,8 +1333,6 @@ pub struct MetroDialogWindow {
     focus_probes: focus::FocusProbes,
     modal: ActiveModal,
     focus_handle: FocusHandle,
-    /// Focus facts of this dialog window for the render pass in progress.
-    render_focus: CaretFocus,
     scroll_handle: ScrollHandle,
     /// Whether the "add snippet" form overlay is open inside the Snippets dialog.
     snippet_add_open: bool,

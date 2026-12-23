@@ -15,7 +15,6 @@ pub use domain::{
     SenderPanelState, SenderTargetMode,
 };
 pub use state::State;
-pub use view::PanelFocus;
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, SharedString, Window};
 use serde_json::Value;
@@ -265,33 +264,19 @@ impl Panel {
     /// window, collapsed selection and a visible blink phase. Render-time
     /// focus facts are the source of truth, so stale active-field flags can
     /// never keep a caret on screen.
+    #[doc(hidden)]
     #[must_use]
     pub fn caret_paintable(
         &self,
         field: ActiveField,
-        focused: bool,
-        window_active: bool,
+        focus: term_ui::CaretFocus,
         selection: Option<(usize, usize)>,
     ) -> bool {
-        term_ui::caret_visible(
-            self.active_field == field && focused,
-            window_active,
+        focus.caret_paintable(
+            self.active_field == field,
             selection,
             self.caret_blink.visible(),
         )
-    }
-
-    /// Selection highlight shows only while `field` is focused in an active
-    /// window; the anchor/cursor data itself is always kept.
-    #[must_use]
-    pub fn visible_selection(
-        field_focused: bool,
-        window_active: bool,
-        selection: Option<(usize, usize)>,
-    ) -> Option<(usize, usize)> {
-        (field_focused && window_active)
-            .then_some(selection)
-            .flatten()
     }
 
     /// Drop stale input focus after the panel loses focus. Text and selection
@@ -305,12 +290,14 @@ impl Panel {
     }
 
     /// Stored editor selection, independent of the active field.
+    #[doc(hidden)]
     #[must_use]
     pub fn edit_selection(&self, text: &str) -> (usize, usize) {
         term_ui::clamp_selection(text, self.edit_anchor, self.state.cursor)
     }
 
     /// Non-empty selection of the number draft for `field`, if any.
+    #[doc(hidden)]
     #[must_use]
     pub fn number_selection(&self, field: NumberField) -> Option<(usize, usize)> {
         let draft = self
@@ -379,7 +366,7 @@ impl Panel {
         self.ime_field = ActiveField::None;
         self.number_draft = None;
         self.hovered_stepper = None;
-        self.caret_blink.reset();
+        self.reset_caret();
     }
 
     /// Stop the active run and report the cancellation.
@@ -593,6 +580,7 @@ impl Panel {
         cx.notify();
     }
 
+    #[doc(hidden)]
     pub fn start_number_edit(&mut self, field: NumberField, cx: &mut Context<Self>) {
         if self
             .number_draft
@@ -801,28 +789,6 @@ mod tests {
             self.finished_background.set(Some(run_id));
             true
         }
-    }
-
-    #[test]
-    fn selection_highlight_requires_focus_and_an_active_window() {
-        let selection = Some((1, 4));
-        assert_eq!(
-            Panel::visible_selection(true, true, selection),
-            selection,
-            "focused field in an active window keeps its highlight"
-        );
-        assert_eq!(
-            Panel::visible_selection(false, true, selection),
-            None,
-            "blurred field hides the highlight"
-        );
-        assert_eq!(
-            Panel::visible_selection(true, false, selection),
-            None,
-            "an inactive window hides the highlight"
-        );
-        assert_eq!(Panel::visible_selection(false, false, selection), None);
-        assert_eq!(Panel::visible_selection(true, true, None), None);
     }
 
     #[test]

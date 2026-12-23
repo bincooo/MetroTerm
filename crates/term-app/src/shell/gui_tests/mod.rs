@@ -10,6 +10,8 @@ mod auth_gui_test;
 #[cfg(target_os = "linux")]
 mod caret_gui_test;
 #[cfg(target_os = "linux")]
+mod caret_support;
+#[cfg(target_os = "linux")]
 mod controls_gui_test;
 #[cfg(target_os = "linux")]
 mod explorer_caret_gui_test;

@@ -214,11 +214,11 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn proxy_test_password_field(
         &self,
+        focus: CaretFocus,
         ui: &UiTokens,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let wb = self.workbench.read(cx);
-        let focus = self.render_focus;
         let active = wb.active_input == ActiveTextInput::ProxyTestPassword;
         let field_focused = wb.field_focused(focus, ActiveTextInput::ProxyTestPassword);
         // One visibility flag serves both the session form and the global proxy dialog.
@@ -281,7 +281,11 @@ impl MetroDialogWindow {
                         render_form_text(
                             mask,
                             masked_cursor,
-                            Workbench::visible_selection(focus, field_focused, masked_selection),
+                            term_ui::visible_selection(
+                                field_focused,
+                                focus.window_active,
+                                masked_selection,
+                            ),
                             caret_visible,
                             to_hsla(ui.ink),
                             to_hsla(ui.caret),
@@ -312,6 +316,7 @@ impl MetroDialogWindow {
 
     pub(in crate::shell) fn render_global_proxy_body(
         &self,
+        focus: CaretFocus,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let wb = self.workbench.read(cx);
@@ -355,18 +360,18 @@ impl MetroDialogWindow {
                 .when(kind != ProxyKind::None, |el| el
                 .child(div().w_full().flex().gap(px(12.0)).items_start()
                     .child(section().flex_1().child(label("Proxy host"))
-                        .child(self.session_text_field_with_placeholder("global-proxy-host", ActiveTextInput::NewSessionProxyHost, host, "127.0.0.1", &ui, cx))
+                        .child(self.session_text_field_with_placeholder(focus, "global-proxy-host", ActiveTextInput::NewSessionProxyHost, host, "127.0.0.1", &ui, cx))
                         .when(invalid, |el| el.child(create_form_hint(i18n("Proxy host cannot be empty"), &ui))))
                     .child(section().w(px(120.0)).child(label("Port"))
-                        .child(self.render_dialog_number_input("ns-proxy-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
+                        .child(self.render_dialog_number_input(focus, "ns-proxy-port", 120.0, METRO_COMPACT_FORM_HEIGHT,
                             port.to_string(), None, port <= 1, port == u16::MAX,
                             active == ActiveTextInput::NumberField("ns-proxy-port"), &ui,
                             |wb, delta, wcx| { wb.proxy_state.draft_proxy_port = (i32::from(wb.proxy_state.draft_proxy_port)+delta).clamp(1, 65535) as u16; wcx.notify(); }, cx))))
                 .child(div().w_full().flex().gap(px(12.0)).items_start()
                     .child(section().flex_1().child(label("User (optional)"))
-                        .child(self.session_text_field("global-proxy-user", ActiveTextInput::NewSessionProxyUser, username, &ui, cx)))
+                        .child(self.session_text_field(focus, "global-proxy-user", ActiveTextInput::NewSessionProxyUser, username, &ui, cx)))
                     .child(section().flex_1().child(label("Password"))
-                        .child(self.proxy_test_password_field(&ui, cx))))
+                        .child(self.proxy_test_password_field(focus, &ui, cx))))
                 .child(create_checkbox("global-proxy-remember", remember, i18n("Remember password (stored securely)"), &ui)
                     .when(saving, |el| el.opacity(0.5))
                     .on_click(cx.listener(|this, _, _, dcx| this.workbench.update(dcx, |wb, wcx| {
@@ -376,7 +381,7 @@ impl MetroDialogWindow {
                     }))))
                 .child(div().w_full().flex().gap(px(12.0)).items_end()
                     .child(section().flex_1().child(label("Test target"))
-                        .child(self.session_text_field("global-proxy-target", ActiveTextInput::GlobalProxyTestTarget, target, &ui, cx)))
+                        .child(self.session_text_field(focus, "global-proxy-target", ActiveTextInput::GlobalProxyTestTarget, target, &ui, cx)))
                     .child(create_dialog_secondary_button("global-proxy-test", &ui).w(px(120.0))
                         .when(kind == ProxyKind::None || testing, |el| el.opacity(0.5))
                         .when(kind != ProxyKind::None && !testing, |el| el.on_click(cx.listener(|this, _, _, dcx| this.test_proxy(dcx))))

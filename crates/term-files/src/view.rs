@@ -25,6 +25,26 @@ use term_ui::{
     with_metro_table_tooltip, with_metro_tooltip,
 };
 
+/// Render-time focus facts for caret and selection painting. Captured at the
+/// top of `Render::render` so drawing never trusts stale active-field flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PanelFocus {
+    /// The panel's focus handle currently holds window focus.
+    pub focused: bool,
+    /// The window is OS-active.
+    pub window_active: bool,
+}
+
+impl PanelFocus {
+    #[must_use]
+    pub fn new(handle: &gpui::FocusHandle, window: &gpui::Window) -> Self {
+        Self {
+            focused: handle.is_focused(window),
+            window_active: window.is_window_active(),
+        }
+    }
+}
+
 /// Items of the Filer row context menu. One definition for every transport;
 /// capabilities decide what is enabled and which verbs apply.
 #[must_use]
@@ -976,19 +996,25 @@ impl Panel {
         field: FilesField,
         text: String,
         display: String,
-        focused: bool,
+        panel_focus: PanelFocus,
         colors: EditableTextColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let field_focused = self.active_field == field && panel_focus.focused;
         let (anchor, cursor) = self.edit_selection(&text);
         let selection = (anchor != cursor).then(|| (anchor.min(cursor), anchor.max(cursor)));
         let content = render_editable_text(
             &text,
             &display,
-            focused,
+            field_focused && panel_focus.window_active,
             cursor,
-            selection,
-            focused && self.caret_on,
+            Self::visible_selection(field_focused, panel_focus.window_active, selection),
+            self.caret_paintable(
+                field,
+                panel_focus.focused,
+                panel_focus.window_active,
+                selection,
+            ),
             colors,
         );
         let viewport = self
@@ -1008,7 +1034,7 @@ impl Panel {
             content,
             false,
             viewport,
-            focused.then_some(cursor),
+            field_focused.then_some(cursor),
             move |pos, ev, window, app| {
                 window.focus(&focus, app);
                 down_entity.update(app, |panel, cx| {
@@ -1025,7 +1051,7 @@ impl Panel {
                     }
                     panel.edit_dragging = ev.click_count < 2;
                     panel.ime_marked = None;
-                    panel.caret_on = true;
+                    panel.reset_caret();
                     cx.notify();
                 });
             },
@@ -1034,6 +1060,7 @@ impl Panel {
                     if panel.edit_dragging && panel.active_field == field {
                         let len = panel.field_text().map_or(0, str::len);
                         panel.edit_cursor = pos.min(len);
+                        panel.reset_caret();
                         cx.notify();
                     }
                 });
@@ -1048,6 +1075,7 @@ impl Panel {
     fn render_filer_panel(
         &self,
         theme: &term_theme::MetroTheme,
+        panel_focus: PanelFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = &theme.ui;
@@ -1059,8 +1087,8 @@ impl Panel {
         let rows = self.filer_rows(&*cx);
         let selected = self.filer_selected_keys(&*cx);
         let path_text = self.filer_path_text(&*cx);
-        let is_path_focused = self.active_field == FilesField::Path;
-        let is_search_focused = self.active_field == FilesField::Search;
+        let is_path_focused = self.active_field == FilesField::Path && panel_focus.focused;
+        let is_search_focused = self.active_field == FilesField::Search && panel_focus.focused;
         let (sort_by, sort_asc) = self.filer_sort(&*cx);
         let col_widths = self.state.filer.column_widths;
         let table_min_w = self.state.filer.total_columns_width();
@@ -1170,7 +1198,7 @@ impl Panel {
                                     this.edit_cursor = this.edit_anchor;
                                     this.ime_marked = None;
                                 }
-                                this.caret_on = true;
+                                this.reset_caret();
                                 cx.notify();
                             }))
                             .child(self.render_editable_field(
@@ -1178,7 +1206,7 @@ impl Panel {
                                 FilesField::Path,
                                 path_text.clone(),
                                 path_text,
-                                is_path_focused,
+                                panel_focus,
                                 EditableTextColors {
                                     text: to_hsla(ui.ink),
                                     caret: to_hsla(ui.caret),
@@ -1349,7 +1377,7 @@ impl Panel {
                                     FilesField::Search,
                                     search_query.clone(),
                                     search_text,
-                                    is_search_focused,
+                                    panel_focus,
                                     EditableTextColors {
                                         text: to_hsla(ui.ink),
                                         caret: to_hsla(ui.caret),
@@ -1994,6 +2022,7 @@ impl Panel {
         &self,
         theme: &term_theme::MetroTheme,
         status_message: &str,
+        panel_focus: PanelFocus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ui = &theme.ui;
@@ -2043,7 +2072,7 @@ impl Panel {
             }
             _ => i18n("Enter a name:").to_string(),
         };
-        let focused = self.active_field == FilesField::Operation;
+        let focused = self.active_field == FilesField::Operation && panel_focus.focused;
         let text = self.state.operation_text.clone();
         let status_message = status_message.to_string();
         let theme_is_dark = theme.mode == term_theme::MetroThemeMode::Dark;
@@ -2130,7 +2159,7 @@ impl Panel {
                                                 this.edit_cursor = this.edit_anchor;
                                                 this.ime_marked = None;
                                             }
-                                            this.caret_on = true;
+                                            this.reset_caret();
                                             cx.notify();
                                         }))
                                         .child(self.render_editable_field(
@@ -2138,7 +2167,7 @@ impl Panel {
                                             FilesField::Operation,
                                             text.clone(),
                                             text,
-                                            focused,
+                                            panel_focus,
                                             EditableTextColors {
                                                 text: to_hsla(ui.ink),
                                                 caret: to_hsla(ui.caret),
@@ -2198,7 +2227,7 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.host.theme(&*cx);
         let remote = self.filer_is_remote(&*cx);
         if !remote && !self.local_filer_allowed(&*cx) {
@@ -2228,6 +2257,8 @@ impl Render for Panel {
                 )
                 .into_any_element();
         }
-        self.render_filer_panel(&theme, cx).into_any_element()
+        let focus = PanelFocus::new(&self.focus_handle, window);
+        self.render_filer_panel(&theme, focus, cx)
+            .into_any_element()
     }
 }

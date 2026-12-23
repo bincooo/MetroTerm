@@ -37,9 +37,9 @@ pub use state::{
 };
 pub use transfer::{RemoteTransferState, TransferItem};
 pub use view::{
-    FILER_MENU_WIDTH, FilerAction, FilerMenuRow, FilerRow, FilerRowMenuCaps, filer_column_label,
-    filer_context_row, filer_menu_row, filer_more_menu_base, filer_row_menu, localized_filer_type,
-    quote_filer_paths,
+    FILER_MENU_WIDTH, FilerAction, FilerMenuRow, FilerRow, FilerRowMenuCaps, PanelFocus,
+    filer_column_label, filer_context_row, filer_menu_row, filer_more_menu_base, filer_row_menu,
+    localized_filer_type, quote_filer_paths,
 };
 
 use gpui::{App, Context, FocusHandle, Focusable, ScrollHandle, Window};
@@ -102,7 +102,8 @@ pub struct Panel {
     pub(crate) edit_cursor: usize,
     pub(crate) edit_dragging: bool,
     pub(crate) ime_marked: Option<Range<usize>>,
-    pub(crate) caret_on: bool,
+    /// Shared caret blink phase, advanced by the single global 530ms tick.
+    pub(crate) caret_blink: term_ui::CaretBlink,
     pub(crate) text_viewports:
         std::cell::RefCell<std::collections::HashMap<FilesField, term_ui::TextViewport>>,
 }
@@ -121,7 +122,7 @@ impl Panel {
             edit_cursor: 0,
             edit_dragging: false,
             ime_marked: None,
-            caret_on: true,
+            caret_blink: term_ui::CaretBlink::new(),
             text_viewports: std::cell::RefCell::new(std::collections::HashMap::new()),
         }
     }
@@ -157,8 +158,72 @@ impl Panel {
         self.edit_cursor = 0;
         self.edit_dragging = false;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.caret_blink.reset();
         self.text_viewports.borrow_mut().clear();
+    }
+
+    #[must_use]
+    pub fn active_field(&self) -> FilesField {
+        self.active_field
+    }
+
+    /// An activity event (focus, click, typing, IME, programmatic rewrite):
+    /// show the caret and restart the blink phase.
+    pub(crate) fn reset_caret(&mut self) {
+        self.caret_blink.reset();
+    }
+
+    /// One global-tick step; flips the blink phase only while an input field
+    /// is active, so an idle panel never toggles. Called from the single
+    /// 530ms tick in the application shell, never from a private timer.
+    pub fn tick_caret(&mut self, cx: &mut Context<Self>) {
+        if self.active_field != FilesField::None {
+            self.caret_blink.tick();
+            cx.notify();
+        }
+    }
+
+    /// Whether the caret of `field` should be painted: focused field, active
+    /// window, collapsed selection and a visible blink phase. Render-time
+    /// focus facts are the source of truth, so stale active-field flags can
+    /// never keep a caret on screen.
+    #[must_use]
+    pub fn caret_paintable(
+        &self,
+        field: FilesField,
+        focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> bool {
+        term_ui::caret_visible(
+            self.active_field == field && focused,
+            window_active,
+            selection,
+            self.caret_blink.visible(),
+        )
+    }
+
+    /// Selection highlight shows only while `field` is focused in an active
+    /// window; the anchor/cursor data itself is always kept.
+    #[must_use]
+    pub fn visible_selection(
+        field_focused: bool,
+        window_active: bool,
+        selection: Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        (field_focused && window_active)
+            .then_some(selection)
+            .flatten()
+    }
+
+    /// Drop stale input focus after the panel loses focus. Text and selection
+    /// data stay intact so refocusing restores them.
+    pub fn clear_stale_field(&mut self) -> bool {
+        if self.active_field == FilesField::None {
+            return false;
+        }
+        self.active_field = FilesField::None;
+        true
     }
 
     /// Synchronize the panel with the active terminal after tab creation,

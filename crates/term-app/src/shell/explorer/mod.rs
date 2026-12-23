@@ -158,7 +158,7 @@ impl ExplorerHost for ExplorerHostAdapter {
 }
 
 impl Workbench {
-    /// Watch the text-input panels' focus so their stale active-field flags are
+    /// Watch the docked panels' focus so their stale active-field flags are
     /// cleared when a panel loses window focus or the window loses OS focus.
     /// Text and selection data survive the blur.
     pub fn observe_panel_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -172,10 +172,16 @@ impl Workbench {
             this.clear_sender_field(cx);
         })
         .detach();
+        let files_focus = self.files_panel.read(cx).focus_handle();
+        cx.on_blur(&files_focus, window, |this, _window, cx| {
+            this.clear_files_field(cx);
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.clear_explorer_field(cx);
                 this.clear_sender_field(cx);
+                this.clear_files_field(cx);
             }
         })
         .detach();

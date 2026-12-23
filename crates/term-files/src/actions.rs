@@ -45,7 +45,7 @@ impl Panel {
         self.edit_anchor = self.state.filer.search_query.len();
         self.edit_cursor = self.edit_anchor;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -181,7 +181,7 @@ impl Panel {
             self.edit_anchor = 0;
             self.edit_cursor = self.state.operation_text.len();
             self.ime_marked = None;
-            self.caret_on = true;
+            self.reset_caret();
             window.focus(&self.focus_handle, cx);
             cx.notify();
             return;
@@ -253,7 +253,7 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = self.state.operation_text.len();
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }
@@ -936,7 +936,7 @@ impl Panel {
                 self.edit_anchor = 0;
                 self.edit_cursor = self.state.filer.search_query.len();
                 self.ime_marked = None;
-                self.caret_on = true;
+                self.reset_caret();
                 window.focus(&self.focus_handle, cx);
             }
             1 => self.begin_filer_operation(FilerOperation::CreateFolder, window, cx),
@@ -1199,7 +1199,7 @@ impl Panel {
                 }
                 self.active_field = FilesField::Search;
                 self.ime_marked = None;
-                self.caret_on = true;
+                self.reset_caret();
             }
             FilerAction::CloseSearch => {
                 self.state.filer.search_open = false;

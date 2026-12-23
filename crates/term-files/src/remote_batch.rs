@@ -71,7 +71,7 @@ impl Panel {
         self.edit_anchor = 0;
         self.edit_cursor = 0;
         self.ime_marked = None;
-        self.caret_on = true;
+        self.reset_caret();
         window.focus(&self.focus_handle, cx);
         cx.notify();
     }

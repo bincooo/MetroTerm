@@ -319,6 +319,7 @@ impl Workbench {
                 explorer_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 session_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
                 sender_caret_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
+                files_tick.update(cx, |panel, pcx| panel.tick_caret(pcx));
             }
         })
         .detach();

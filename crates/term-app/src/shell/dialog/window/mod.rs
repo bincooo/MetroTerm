@@ -615,11 +615,17 @@ impl Render for MetroDialogWindow {
         let content = dialog_surface(div().id("metro-dialog-window-root"), &ui)
             .key_context("MetroDialogWindow")
             .track_focus(&self.focus_handle)
-            .capture_any_mouse_down(cx.listener(|this, _, window, cx| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 if !this.is_top_dialog(window, cx) {
                     this.workbench
                         .update(cx, |wb, cx| wb.activate_top_dialog(cx));
                     cx.stop_propagation();
+                    return;
+                }
+                if ev.button == MouseButton::Left
+                    && this.workbench.update(cx, |wb, cx| wb.clear_stale_input(cx))
+                {
+                    cx.notify();
                 }
             }))
             .capture_key_down(cx.listener(|this, _, window, cx| {
@@ -712,9 +718,7 @@ impl Render for MetroDialogWindow {
                         dcx.notify();
                     }
                     this.workbench.update(dcx, |wb, wcx| {
-                        if wb.active_input != ActiveTextInput::None {
-                            wb.commit_number_edit(wcx);
-                            wb.active_input = ActiveTextInput::None;
+                        if wb.clear_stale_input(wcx) {
                             wcx.notify();
                         }
                     });

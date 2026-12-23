@@ -146,12 +146,23 @@ impl Render for Workbench {
                     }
                 }),
             )
-            .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                 if this.dialog_state.dialog_window.is_some()
                     || this.dialog_state.native_confirmation_open
                 {
                     this.activate_top_dialog(cx);
                     cx.stop_propagation();
+                    return;
+                }
+                if ev.button == MouseButton::Left {
+                    // Blur any focused input on pointer-down: a clicked input
+                    // reactivates itself from its own handler, while clicks on
+                    // chrome or panel backgrounds leave it unfocused.
+                    let cleared_input = this.clear_stale_input(cx);
+                    let cleared_panels = this.clear_dock_panel_fields(cx);
+                    if cleared_input || cleared_panels {
+                        cx.notify();
+                    }
                 }
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {

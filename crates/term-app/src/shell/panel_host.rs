@@ -62,6 +62,26 @@ pub(in crate::shell) fn observe_field_focus<T: 'static>(
 }
 
 impl Workbench {
+    /// Clear stale input focus on every docked panel. Called on the capture
+    /// phase of a pointer-down before the clicked input reactivates itself, so
+    /// clicking non-focusable chrome or another panel's background blurs the
+    /// previously focused field like a web input.
+    pub(in crate::shell) fn clear_dock_panel_fields(&mut self, cx: &mut Context<Self>) -> bool {
+        let explorer = self.explorer_panel.clone();
+        let session = self.session_panel.clone();
+        let sender = self.sender_panel.clone();
+        let files = self.files_panel.clone();
+        let monitor = self.monitor_panel.clone();
+        let cleared = [
+            self.clear_panel_field(&explorer, |panel| panel.clear_stale_field(), cx),
+            self.clear_panel_field(&session, |panel| panel.clear_stale_field(), cx),
+            self.clear_panel_field(&sender, |panel| panel.clear_stale_field(), cx),
+            self.clear_panel_field(&files, |panel| panel.clear_stale_field(), cx),
+            self.clear_panel_field(&monitor, |panel| panel.clear_stale_field(), cx),
+        ];
+        cleared.into_iter().any(|cleared| cleared)
+    }
+
     /// Clear stale input focus on one docked panel, notifying the panel and shell.
     fn clear_panel_field<T: 'static>(
         &mut self,

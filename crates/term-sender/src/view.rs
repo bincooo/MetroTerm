@@ -124,7 +124,11 @@ impl Panel {
                         move |pos, ev, window, app| {
                             window.focus(&focus_down, app);
                             down_entity.update(app, |panel, cx| {
-                                let previous = panel.active_field == ActiveField::Number(field);
+                                let previous = panel.active_field == ActiveField::Number(field)
+                                    || panel
+                                        .number_draft
+                                        .as_ref()
+                                        .is_some_and(|draft| draft.field == field);
                                 panel.start_number_edit(field, cx);
                                 if let Some(draft) = panel.number_draft.as_mut() {
                                     let cursor = pos.min(draft.text.len());
@@ -838,12 +842,10 @@ impl Render for Panel {
                                                 move |pos, ev, window, app| {
                                                     window.focus(&focus_down, app);
                                                     down_entity.update(app, |panel, cx| {
-                                                        let previous = panel.active_field
-                                                            == ActiveField::Editor;
                                                         panel.commit_number_edit(cx);
                                                         panel.active_field = ActiveField::Editor;
                                                         let cursor = line_start + pos;
-                                                        if !ev.modifiers.shift || !previous {
+                                                        if !ev.modifiers.shift {
                                                             panel.edit_anchor = cursor;
                                                         }
                                                         panel.state.cursor = cursor;
